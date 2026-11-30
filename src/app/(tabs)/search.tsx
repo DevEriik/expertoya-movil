@@ -42,6 +42,15 @@ interface Profesional {
   };
   profesiones: Profesion[];
   descripcion?: string;
+  descripcion_perfil?: string;
+  experiencia?: number | null;
+  aniosExperiencia?: number | null;
+  horarios?: {
+    id?: string;
+    dia_semana: number;
+    hora_inicio: string;
+    hora_fin: string;
+  }[];
   tarifaBase?: number;
   distanciaKm?: number;
 }
@@ -923,6 +932,15 @@ export default function BusquedaScreen() {
           nombre={selectedPro.usuario.nombre}
           apellido={selectedPro.usuario.apellido}
           fotoPerfil={selectedPro.usuario.fotoPerfil}
+          bio={selectedPro.descripcion ?? selectedPro.descripcion_perfil ?? ""}
+          aniosExperiencia={
+            selectedPro.experiencia != null
+              ? String(selectedPro.experiencia)
+              : selectedPro.aniosExperiencia != null
+                ? String(selectedPro.aniosExperiencia)
+                : undefined
+          }
+          horarios={selectedPro.horarios}
           zonasCobertura={selectedPro.usuario.ubicacion?.direccion}
           oficiosNombres={selectedPro.profesiones.map((p) => p.nombre)}
           calificacion={selectedPro.usuario.calificacionPromedio}
