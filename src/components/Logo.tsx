@@ -2,8 +2,8 @@ import React from 'react';
 import { Image, StyleSheet, View, ViewStyle } from 'react-native';
 import { useAccessibility } from '@/context/AccessibilityContext';
 
-const logoLight = require('@/assets/images/logos/logo-expertoya-light.svg');
-const logoDark = require('@/assets/images/logos/logo-expertoya-dark.svg');
+const logoLight = require('@/assets/images/logos/logo-expertoya-light.png');
+const logoDark = require('@/assets/images/logos/logo-expertoya-dark.png');
 
 interface LogoProps {
   width?: number;
