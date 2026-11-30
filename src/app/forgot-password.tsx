@@ -1,22 +1,23 @@
 import React, { useState } from 'react';
 import {
-  View,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  StyleSheet,
   ActivityIndicator,
-  Alert,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
 } from 'react-native';
-import { useRouter, useLocalSearchParams } from '@/navigation/routerCompat';
+import { useLocalSearchParams, useRouter } from '@/navigation/routerCompat';
 import { useTheme } from '@/hooks/use-theme';
 import { useAccessibility } from '@/context/AccessibilityContext';
 import { Ionicons } from '@/components/ui/VectorIcons';
 import { apiClient } from '@/utils/api';
 import { Logo } from '@/components/Logo';
+import { AnimatedAlertBanner } from '@/components/auth/AnimatedAlertBanner';
+import { AUTH_FONT_FAMILY, isValidEmail } from '@/utils/passwordValidation';
 
 export default function ForgotPasswordScreen() {
   const colors = useTheme();
@@ -27,21 +28,35 @@ export default function ForgotPasswordScreen() {
 
   const [email, setEmail] = useState(params.email || '');
   const [isLoading, setIsLoading] = useState(false);
-  const [isSuccess, setIsSuccess] = useState(false);
+  const [errorBanner, setErrorBanner] = useState<{
+    title: string;
+    message: string;
+  } | null>(null);
 
-  const handleSendRecoveryEmail = async () => {
+  const hasEmailInput = email.trim().length > 0;
+  const emailValid = isValidEmail(email);
+  const showEmailError = hasEmailInput && !emailValid;
+
+  const handleSendRecoveryCode = async () => {
     const trimmedEmail = email.trim().toLowerCase();
     if (!trimmedEmail) {
-      Alert.alert('Correo requerido', 'Por favor ingresa tu correo electrónico.');
+      setErrorBanner({
+        title: 'Correo requerido',
+        message: 'Por favor ingresá tu correo electrónico.',
+      });
       return;
     }
 
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     if (!emailRegex.test(trimmedEmail)) {
-      Alert.alert('Formato inválido', 'Por favor ingresa un correo electrónico válido.');
+      setErrorBanner({
+        title: 'Formato inválido',
+        message: 'Por favor ingresá un correo electrónico válido.',
+      });
       return;
     }
 
+    setErrorBanner(null);
     setIsLoading(true);
 
     try {
@@ -54,23 +69,25 @@ export default function ForgotPasswordScreen() {
       const data = await response.json();
 
       if (response.ok) {
-        setIsSuccess(true);
-        Alert.alert(
-          'Correo Enviado ✉️',
-          'Hemos enviado un correo con el enlace para restablecer tu contraseña. Revisa tu bandeja de entrada o spam.',
-          [
-            {
-              text: 'Entendido',
-              style: 'default',
-            },
-          ]
-        );
+        router.push({
+          pathname: '/reset-password',
+          params: { email: trimmedEmail, sent: '1' },
+        });
       } else {
-        Alert.alert('Error', data.error || 'No se pudo enviar el correo de recuperación.');
+        setErrorBanner({
+          title: 'No se pudo enviar el código',
+          message:
+            data.error ||
+            'Verificá que el correo esté registrado e intentá nuevamente.',
+        });
       }
     } catch (error) {
       console.error('ForgotPassword error:', error);
-      Alert.alert('Error de conexión', 'No se pudo conectar con el servidor. Revisa tu conexión a internet.');
+      setErrorBanner({
+        title: 'Error de conexión',
+        message:
+          'No se pudo conectar con el servidor. Revisá tu conexión a internet.',
+      });
     } finally {
       setIsLoading(false);
     }
@@ -81,7 +98,10 @@ export default function ForgotPasswordScreen() {
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       style={[styles.container, { backgroundColor: colors.background }]}
     >
-      <ScrollView contentContainerStyle={styles.scrollContent}>
+      <ScrollView
+        contentContainerStyle={styles.scrollContent}
+        keyboardShouldPersistTaps="handled"
+      >
         {/* Brand Logo outside card */}
         <View style={styles.logoContainer}>
           <Logo width={220} height={48} style={{ alignSelf: 'center' }} />
@@ -99,68 +119,128 @@ export default function ForgotPasswordScreen() {
           ]}
         >
           <View style={styles.header}>
-            <Text style={[styles.title, { color: colors.text }]}>Recuperar Contraseña</Text>
+            <View
+              style={[
+                styles.badgeIcon,
+                { backgroundColor: colors.primary + '18' },
+              ]}
+            >
+              <Ionicons
+                name="shield-checkmark-outline"
+                size={26}
+                color={colors.primary}
+              />
+            </View>
+            <Text style={[styles.title, { color: colors.text }]}>
+              Recuperar Contraseña
+            </Text>
             <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
-              Ingresa el correo electrónico asociado a tu cuenta de ExpertoYa para recibir el enlace de recuperación.
+              Te enviaremos un código de 6 dígitos a tu correo para que puedas
+              restablecer tu clave sin salir de la app.
             </Text>
           </View>
 
-          {!isSuccess ? (
-            <View style={styles.form}>
-              <View
-                style={[
-                  styles.inputContainer,
-                  { backgroundColor: colors.background, borderColor: colors.backgroundSelected },
-                ]}
-              >
-                <Ionicons name="mail-outline" size={20} color={colors.textSecondary} style={styles.inputIcon} />
-                <TextInput
-                  style={[styles.input, { color: colors.text }]}
-                  placeholder="ejemplo@correo.com"
-                  value={email}
-                  onChangeText={setEmail}
-                  keyboardType="email-address"
-                  autoCapitalize="none"
-                  placeholderTextColor={colors.textSecondary}
-                />
-              </View>
+          <AnimatedAlertBanner
+            visible={Boolean(errorBanner)}
+            title={errorBanner?.title}
+            message={errorBanner?.message || ''}
+            variant="error"
+            onDismiss={() => setErrorBanner(null)}
+          />
 
-              <TouchableOpacity
-                style={[
-                  styles.button,
-                  { backgroundColor: colors.primary, shadowColor: colors.primary },
-                  isLoading && styles.buttonDisabled,
-                ]}
-                onPress={handleSendRecoveryEmail}
-                disabled={isLoading}
-              >
-                {isLoading ? (
-                  <ActivityIndicator color="#FFFFFF" />
-                ) : (
-                  <Text style={styles.buttonText}>Enviar Instrucciones</Text>
-                )}
-              </TouchableOpacity>
+          <View style={styles.form}>
+            <View
+              style={[
+                styles.inputContainer,
+                showEmailError && styles.inputContainerWithHelper,
+                {
+                  backgroundColor: colors.background,
+                  borderColor: errorBanner
+                    ? colors.danger
+                    : hasEmailInput
+                    ? emailValid
+                      ? colors.secondary
+                      : colors.danger
+                    : colors.backgroundSelected,
+                },
+              ]}
+            >
+              <Ionicons
+                name="mail-outline"
+                size={20}
+                color={
+                  errorBanner || showEmailError
+                    ? colors.danger
+                    : hasEmailInput && emailValid
+                    ? colors.secondary
+                    : colors.textSecondary
+                }
+                style={styles.inputIcon}
+              />
+              <TextInput
+                style={[styles.input, { color: colors.text }]}
+                placeholder="ejemplo@correo.com"
+                value={email}
+                onChangeText={(text) => {
+                  setEmail(text);
+                  if (errorBanner) setErrorBanner(null);
+                }}
+                keyboardType="email-address"
+                autoCapitalize="none"
+                autoCorrect={false}
+                placeholderTextColor={colors.textSecondary}
+                onSubmitEditing={handleSendRecoveryCode}
+              />
+              {hasEmailInput ? (
+                <Ionicons
+                  name={emailValid ? 'checkmark-circle' : 'alert-circle'}
+                  size={20}
+                  color={emailValid ? colors.secondary : colors.danger}
+                />
+              ) : null}
             </View>
-          ) : (
-            <View style={styles.successContainer}>
-              <View
-                style={[
-                  styles.successCard,
-                  { backgroundColor: colors.background, borderColor: colors.backgroundSelected },
-                ]}
-              >
-                <Ionicons name="checkmark-circle" size={48} color={colors.secondary} />
-                <Text style={[styles.successTitle, { color: colors.text }]}>¡Correo Enviado!</Text>
-                <Text style={[styles.successText, { color: colors.textSecondary }]}>
-                  Revisa tu bandeja de entrada o spam. Haz clic en el enlace del correo para restablecer tu contraseña.
-                </Text>
-              </View>
-            </View>
-          )}
+            {showEmailError ? (
+              <Text style={[styles.helperErrorText, { color: colors.danger }]}>
+                Ingresá un correo electrónico válido (ej. nombre@correo.com)
+              </Text>
+            ) : null}
+
+            <TouchableOpacity
+              style={[
+                styles.button,
+                { backgroundColor: colors.primary, shadowColor: colors.primary },
+                isLoading && styles.buttonDisabled,
+              ]}
+              onPress={handleSendRecoveryCode}
+              disabled={isLoading}
+            >
+              {isLoading ? (
+                <ActivityIndicator color="#FFFFFF" />
+              ) : (
+                <Text style={styles.buttonText}>Enviar Código de 6 Dígitos</Text>
+              )}
+            </TouchableOpacity>
+          </View>
+
+          <TouchableOpacity
+            style={styles.alreadyHaveCode}
+            onPress={() =>
+              router.push({
+                pathname: '/reset-password',
+                params: { email: email.trim().toLowerCase() },
+              })
+            }
+          >
+            <Text style={[styles.alreadyHaveCodeText, { color: colors.secondary }]}>
+              Ya tengo un código de verificación
+            </Text>
+          </TouchableOpacity>
 
           <View style={styles.footer}>
             <TouchableOpacity onPress={() => router.replace('/login')}>
-              <Text style={[styles.footerLink, { color: colors.primary }]}>Volver al Inicio de Sesión</Text>
+              <Text style={[styles.footerLink, { color: colors.primary }]}>
+                Volver al Inicio de Sesión
+              </Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -193,22 +273,32 @@ const styles = StyleSheet.create({
     elevation: 4,
   },
   header: {
-    marginBottom: 24,
+    marginBottom: 20,
     alignItems: 'center',
   },
+  badgeIcon: {
+    width: 52,
+    height: 52,
+    borderRadius: 16,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: 14,
+  },
   title: {
-    fontSize: 26,
+    fontFamily: AUTH_FONT_FAMILY,
+    fontSize: 25,
     fontWeight: '800',
     marginBottom: 8,
     textAlign: 'center',
   },
   subtitle: {
+    fontFamily: AUTH_FONT_FAMILY,
     fontSize: 14,
     lineHeight: 20,
     textAlign: 'center',
   },
   form: {
-    marginBottom: 16,
+    marginBottom: 12,
   },
   inputContainer: {
     flexDirection: 'row',
@@ -218,12 +308,25 @@ const styles = StyleSheet.create({
     marginBottom: 16,
     paddingHorizontal: 16,
     height: 54,
+    overflow: 'hidden',
+  },
+  inputContainerWithHelper: {
+    marginBottom: 6,
+  },
+  helperErrorText: {
+    fontFamily: AUTH_FONT_FAMILY,
+    fontSize: 12,
+    fontWeight: '600',
+    marginBottom: 14,
+    marginLeft: 4,
   },
   inputIcon: {
     marginRight: 12,
   },
   input: {
+    fontFamily: AUTH_FONT_FAMILY,
     flex: 1,
+    minWidth: 0,
     fontSize: 15,
     height: '100%',
   },
@@ -241,35 +344,26 @@ const styles = StyleSheet.create({
     opacity: 0.7,
   },
   buttonText: {
+    fontFamily: AUTH_FONT_FAMILY,
     color: '#FFFFFF',
     fontSize: 16,
     fontWeight: '700',
   },
-  successContainer: {
-    marginBottom: 16,
-  },
-  successCard: {
-    padding: 20,
-    borderRadius: 16,
-    borderWidth: 1,
+  alreadyHaveCode: {
     alignItems: 'center',
+    paddingVertical: 10,
   },
-  successTitle: {
-    fontSize: 18,
-    fontWeight: '800',
-    marginTop: 10,
-    marginBottom: 6,
-  },
-  successText: {
+  alreadyHaveCodeText: {
+    fontFamily: AUTH_FONT_FAMILY,
     fontSize: 13,
-    textAlign: 'center',
-    lineHeight: 18,
+    fontWeight: '700',
   },
   footer: {
     alignItems: 'center',
-    marginTop: 12,
+    marginTop: 6,
   },
   footerLink: {
+    fontFamily: AUTH_FONT_FAMILY,
     fontSize: 14,
     fontWeight: '700',
   },
