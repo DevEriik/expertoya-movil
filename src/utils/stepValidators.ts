@@ -9,18 +9,27 @@ import type { OnboardingState, Trade } from '../types/onboarding';
  * 4. Certificado de Antecedentes Penales
  * 5. Certificado de No Deudor Alimentario (RDAM)
  */
-export const canAdvanceLevel1 = (identity: OnboardingState['identity']): boolean => {
+export const canAdvanceLevel1 = (
+    identity: OnboardingState['identity'],
+    location?: OnboardingState['location'],
+): boolean => {
     const isDniFrontValid = identity.dniFront.status === 'valid';
     const isDniBackValid = identity.dniBack.status === 'valid';
     const isSelfieValid = identity.biometricSelfie.status === 'valid';
     const isCriminalRecordValid = identity.criminalRecord.status === 'valid';
     const isFoodDebtorsValid = identity.foodDebtorsCertificate.status === 'valid';
+    const hasDomicilio = location ? location.domicilio.trim().length >= 5 : true;
+    const hasCoords = location
+        ? location.latitud !== null && location.longitud !== null
+        : true;
     return (
         isDniFrontValid &&
         isDniBackValid &&
         isSelfieValid &&
         isCriminalRecordValid &&
-        isFoodDebtorsValid
+        isFoodDebtorsValid &&
+        hasDomicilio &&
+        hasCoords
     );
 };
 
@@ -73,7 +82,7 @@ export const canAdvanceCurrentStep = (
 ): boolean => {
     switch (state.currentStep) {
         case 1:
-            return canAdvanceLevel1(state.identity);
+            return canAdvanceLevel1(state.identity, state.location);
         case 2:
             return canAdvanceLevel2(state.trades, catalog);
         case 3:

@@ -26,6 +26,11 @@ export const initialOnboardingState: OnboardingState = {
         cuit: '',
         afipProof: createEmptySlot(),
     },
+    location: {
+        domicilio: '',
+        latitud: null,
+        longitud: null,
+    },
 };
 
 export const onboardingReducer = (
@@ -157,6 +162,16 @@ export const onboardingReducer = (
                 fiscal: {
                     ...state.fiscal,
                     cuit: action.payload,
+                },
+            };
+        }
+
+        case 'SET_LOCATION': {
+            return {
+                ...state,
+                location: {
+                    ...state.location,
+                    ...action.payload,
                 },
             };
         }
