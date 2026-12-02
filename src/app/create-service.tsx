@@ -1,3 +1,6 @@
+import { Ionicons } from "@/components/ui/VectorIcons";
+import { useLocalSearchParams, useRouter } from "@/navigation/routerCompat";
+import { ImagePicker } from "@/utils/mediaPicker";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -13,13 +16,11 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
-import { useLocalSearchParams, useRouter } from '@/navigation/routerCompat';
-import { Ionicons } from '@/components/ui/VectorIcons';
-import { ImagePicker } from '@/utils/mediaPicker';
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { useTheme } from "@/hooks/use-theme";
+import ConfirmDeleteModal from "@/components/ConfirmDeleteModal";
 import { useAccessibility } from "@/context/AccessibilityContext";
+import { useTheme } from "@/hooks/use-theme";
 import { OficioOption } from "@/types/service";
 import { apiClient } from "@/utils/api";
 import {
@@ -28,7 +29,6 @@ import {
   MAX_ACTIVE_SERVICES,
   saveService,
 } from "@/utils/servicesStorage";
-import ConfirmDeleteModal from "@/components/ConfirmDeleteModal";
 
 const FONT_FAMILY = Platform.select({
   web: "'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
@@ -93,6 +93,7 @@ export default function CreateServiceModal() {
   const [aiGeneratedSuccess, setAiGeneratedSuccess] = useState(false);
   const aiTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const aiAbortControllerRef = useRef<AbortController | null>(null);
+  const [aiError, setAiError] = useState<string | null>(null);
 
   const approvedIds = useMemo(() => {
     return new Set(approvedOficios.map((o) => o.id));
@@ -141,7 +142,11 @@ export default function CreateServiceModal() {
         const resOficios = await apiClient("/api/professionals/oficios");
         if (resOficios.ok) {
           const dataOficios = await resOficios.json();
-          if (Array.isArray(dataOficios) && dataOficios.length > 0 && isMounted) {
+          if (
+            Array.isArray(dataOficios) &&
+            dataOficios.length > 0 &&
+            isMounted
+          ) {
             setOficios(dataOficios);
           }
         }
@@ -149,12 +154,18 @@ export default function CreateServiceModal() {
         const resProfile = await apiClient("/api/professionals/profile");
         if (resProfile.ok) {
           const proData = await resProfile.json();
-          if (Array.isArray(proData.oficios) && proData.oficios.length > 0 && isMounted) {
-            const userApproved: OficioOption[] = proData.oficios.map((o: any) => ({
-              id: Number(o.id),
-              nombre_oficio: o.nombre_oficio || o.nombre || `Oficio ${o.id}`,
-              descripcion_oficio: o.descripcion_oficio || null,
-            }));
+          if (
+            Array.isArray(proData.oficios) &&
+            proData.oficios.length > 0 &&
+            isMounted
+          ) {
+            const userApproved: OficioOption[] = proData.oficios.map(
+              (o: any) => ({
+                id: Number(o.id),
+                nombre_oficio: o.nombre_oficio || o.nombre || `Oficio ${o.id}`,
+                descripcion_oficio: o.descripcion_oficio || null,
+              }),
+            );
             setApprovedOficios(userApproved);
 
             if (!params.serviceId && userApproved.length > 0) {
@@ -183,7 +194,9 @@ export default function CreateServiceModal() {
           if (existing) {
             setTitle(existing.titulo_servicio || "");
             setSelectedOficioId(existing.oficio_id || 1);
-            setPrice(existing.costo_estimado ? String(existing.costo_estimado) : "");
+            setPrice(
+              existing.costo_estimado ? String(existing.costo_estimado) : "",
+            );
             setDuration(existing.duracion_estimada || "");
             setDescription(existing.descripcion_servicio || "");
             setFotos(existing.fotos_servicio || []);
@@ -204,7 +217,9 @@ export default function CreateServiceModal() {
     }
   };
 
-  const resolveImageUri = async (asset: ImagePicker.ImagePickerAsset): Promise<string> => {
+  const resolveImageUri = async (
+    asset: ImagePicker.ImagePickerAsset,
+  ): Promise<string> => {
     if (asset.base64) {
       return `data:image/jpeg;base64,${asset.base64}`;
     }
@@ -235,7 +250,8 @@ export default function CreateServiceModal() {
     }
 
     try {
-      const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      const permission =
+        await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (!permission.granted) {
         Alert.alert(
           "Permisos requeridos",
@@ -303,8 +319,21 @@ export default function CreateServiceModal() {
   };
 
   const PALABRAS_OFENSIVAS = [
-    "estafa", "robo", "trucho", "ilegal", "incompetente", "mierda", "puto", "puta",
-    "estafador", "tonto", "estupido", "tarado", "pelotudo", "garca", "chanta"
+    "estafa",
+    "robo",
+    "trucho",
+    "ilegal",
+    "incompetente",
+    "mierda",
+    "puto",
+    "puta",
+    "estafador",
+    "tonto",
+    "estupido",
+    "tarado",
+    "pelotudo",
+    "garca",
+    "chanta",
   ];
 
   const contieneLenguajeInapropiado = (texto: string): boolean => {
@@ -313,36 +342,32 @@ export default function CreateServiceModal() {
   };
 
   const handleGenerateAIDescription = async () => {
+    setAiError(null);
+    setAiGeneratedSuccess(false);
+
     if (!isOnline) {
-      Alert.alert(
-        "Sin conexión a internet",
-        "No es posible utilizar el Asistente IA mientras el dispositivo no cuente con una conexión a internet activa. Revisa tu red móvil o Wi-Fi.",
-        [{ text: "Entendido", style: "default" }],
-      );
+      const msg =
+        "Sin conexión a internet. Revisá tu red Wi-Fi o datos móviles para usar el Asistente IA.";
+      setAiError(msg);
       return;
     }
 
     if (!title.trim()) {
-      Alert.alert(
-        "Título requerido",
-        "Por favor escribe el título del servicio antes de generar la descripción.",
-        [{ text: "Completar Título", style: "default" }],
-      );
+      const msg =
+        "Escribí primero el título del servicio antes de generar la descripción con IA.";
+      setAiError(msg);
       return;
     }
 
     if (contieneLenguajeInapropiado(title)) {
-      Alert.alert(
-        "Contenido no permitido",
-        "El título ingresado contiene términos o lenguaje inapropiado detectado por los filtros de seguridad de la IA. Por favor corrígelo para continuar.",
-        [{ text: "Entendido", style: "default" }]
-      );
+      const msg =
+        "El título contiene términos no permitidos por las normas de ExpertoYa. Corregilo para continuar.";
+      setAiError(msg);
       return;
     }
 
     setAiGenerating(true);
     setAiElapsedSeconds(0);
-    setAiGeneratedSuccess(false);
 
     if (aiTimerRef.current) clearInterval(aiTimerRef.current);
     if (aiAbortControllerRef.current) aiAbortControllerRef.current.abort();
@@ -352,7 +377,7 @@ export default function CreateServiceModal() {
 
     const timeoutId = setTimeout(() => {
       controller.abort();
-    }, 10000);
+    }, 12000);
 
     let elapsed = 0;
     aiTimerRef.current = setInterval(() => {
@@ -361,7 +386,8 @@ export default function CreateServiceModal() {
     }, 1000);
 
     const selectedOficioObj = oficios.find((o) => o.id === selectedOficioId);
-    const nombreOficio = selectedOficioObj?.nombre_oficio || "Oficios generales";
+    const nombreOficio =
+      selectedOficioObj?.nombre_oficio || "Oficios generales";
 
     try {
       const res = await apiClient("/api/ia/generate-description", {
@@ -375,45 +401,42 @@ export default function CreateServiceModal() {
         signal: controller.signal,
       });
 
-      clearTimeout(timeoutId);
-      if (aiTimerRef.current) clearInterval(aiTimerRef.current);
-
       if (!res.ok) {
         let errJson: any = {};
         try {
           errJson = await res.json();
-        } catch {
-        }
+        } catch {}
         throw new Error(
-          errJson.error || "No se pudo generar la descripción comercial con IA."
+          errJson.error ||
+            errJson.message ||
+            "No se pudo generar la descripción comercial con IA.",
         );
       }
 
       const data = await res.json();
       if (!data.descripcion || typeof data.descripcion !== "string") {
-        throw new Error("La IA no devolvió una descripción válida.");
+        throw new Error(
+          "La IA no devolvió una descripción válida. Intentá nuevamente.",
+        );
       }
 
       setDescription(data.descripcion.trim());
       setAiGeneratedSuccess(true);
+      setAiError(null);
     } catch (err: any) {
-      clearTimeout(timeoutId);
-      if (aiTimerRef.current) clearInterval(aiTimerRef.current);
-
       if (err.name === "AbortError") {
-        Alert.alert(
-          "Tiempo de espera agotado",
-          "La solicitud a la IA superó el límite máximo de 10 segundos. Por favor verifica tu conexión o intenta nuevamente.",
-          [{ text: "Entendido", style: "default" }]
+        setAiError(
+          "La generación fue cancelada o superó los 12 segundos. Podés reintentar o escribirla manualmente.",
         );
       } else {
-        Alert.alert(
-          "Error en Asistente IA",
-          err.message || "Ocurrió un error al contactar al asistente de IA.",
-          [{ text: "Entendido", style: "default" }]
+        setAiError(
+          err.message ||
+            "Error de conexión con el Asistente IA. Intentá nuevamente en unos segundos.",
         );
       }
     } finally {
+      clearTimeout(timeoutId);
+      if (aiTimerRef.current) clearInterval(aiTimerRef.current);
       setAiGenerating(false);
       setAiElapsedSeconds(0);
       aiAbortControllerRef.current = null;
@@ -429,8 +452,10 @@ export default function CreateServiceModal() {
     }
     setAiGenerating(false);
     setAiElapsedSeconds(0);
+    setAiError(
+      "Generación cancelada. Podés volver a intentarlo cuando quieras.",
+    );
   };
-
   const handleDeleteService = () => {
     if (!params.serviceId) return;
     setShowDeleteModal(true);
@@ -456,15 +481,21 @@ export default function CreateServiceModal() {
 
   const handleSave = async () => {
     if (!title.trim()) {
-      Alert.alert("Campo Obligatorio", "Por favor ingresa el título del servicio.");
+      Alert.alert(
+        "Campo Obligatorio",
+        "Por favor ingresa el título del servicio.",
+      );
       return;
     }
 
-    if (contieneLenguajeInapropiado(title) || contieneLenguajeInapropiado(description)) {
+    if (
+      contieneLenguajeInapropiado(title) ||
+      contieneLenguajeInapropiado(description)
+    ) {
       Alert.alert(
         "Contenido no permitido",
         "El título o la descripción contiene términos no permitidos o lenguaje inapropiado. Por favor corrígelo para continuar.",
-        [{ text: "Entendido", style: "default" }]
+        [{ text: "Entendido", style: "default" }],
       );
       return;
     }
@@ -515,7 +546,7 @@ export default function CreateServiceModal() {
       Alert.alert(
         "No se pudo guardar",
         err.message ||
-        `Verifica las condiciones o el límite máximo de ${MAX_ACTIVE_SERVICES} servicios activos.`,
+          `Verifica las condiciones o el límite máximo de ${MAX_ACTIVE_SERVICES} servicios activos.`,
       );
     } finally {
       setIsSaving(false);
@@ -758,7 +789,9 @@ export default function CreateServiceModal() {
                   { color: isDark ? "#94A3B8" : "#475569" },
                 ]}
               >
-                {isOnline ? "Dispositivo con Internet activo" : "Modo Sin Red (Offline)"}
+                {isOnline
+                  ? "Dispositivo con Internet activo"
+                  : "Modo Sin Red (Offline)"}
               </Text>
             </View>
 
@@ -814,7 +847,8 @@ export default function CreateServiceModal() {
                     { color: isDark ? "#FDFCF4" : "#283593" },
                   ]}
                 >
-                  Título del Servicio <Text style={styles.requiredAsterisk}>*</Text>
+                  Título del Servicio{" "}
+                  <Text style={styles.requiredAsterisk}>*</Text>
                 </Text>
                 <TextInput
                   style={[
@@ -828,7 +862,10 @@ export default function CreateServiceModal() {
                   placeholder="Ej: Cambio de Disyuntor y Térmica"
                   placeholderTextColor={isDark ? "#94A3B8" : "#60646C"}
                   value={title}
-                  onChangeText={setTitle}
+                  onChangeText={(text) => {
+                    setTitle(text);
+                    if (aiError) setAiError(null);
+                  }}
                   maxLength={90}
                 />
               </View>
@@ -841,7 +878,8 @@ export default function CreateServiceModal() {
                       { color: isDark ? "#FDFCF4" : "#283593" },
                     ]}
                   >
-                    Categoría / Oficio <Text style={styles.requiredAsterisk}>*</Text>
+                    Categoría / Oficio{" "}
+                    <Text style={styles.requiredAsterisk}>*</Text>
                   </Text>
                   {approvedOficios.length > 0 && (
                     <View
@@ -865,7 +903,9 @@ export default function CreateServiceModal() {
                           { color: isDark ? "#34D399" : "#10B981" },
                         ]}
                       >
-                        {approvedOficios.length} oficio{approvedOficios.length !== 1 ? "s" : ""} habilitado{approvedOficios.length !== 1 ? "s" : ""}
+                        {approvedOficios.length} oficio
+                        {approvedOficios.length !== 1 ? "s" : ""} habilitado
+                        {approvedOficios.length !== 1 ? "s" : ""}
                       </Text>
                     </View>
                   )}
@@ -893,7 +933,8 @@ export default function CreateServiceModal() {
                       ]}
                     >
                       Aún no tienes oficios aprobados en tu perfil profesional.
-                      Debes tener al menos un oficio acreditado para publicar servicios.
+                      Debes tener al menos un oficio acreditado para publicar
+                      servicios.
                     </Text>
                   </View>
                 )}
@@ -905,8 +946,10 @@ export default function CreateServiceModal() {
                 >
                   {displayOficios.map((oficio) => {
                     const isApproved =
-                      approvedOficios.length === 0 || approvedIds.has(oficio.id);
-                    const isSelected = isApproved && oficio.id === selectedOficioId;
+                      approvedOficios.length === 0 ||
+                      approvedIds.has(oficio.id);
+                    const isSelected =
+                      isApproved && oficio.id === selectedOficioId;
 
                     return (
                       <TouchableOpacity
@@ -915,16 +958,18 @@ export default function CreateServiceModal() {
                         style={[
                           styles.oficioChip,
                           !isApproved && styles.oficioChipDisabled,
-                          isApproved && isSelected && {
-                            borderColor: isDark ? "#FFB74D" : "#FF8C00",
-                            backgroundColor: isDark
-                              ? "rgba(255, 183, 77, 0.2)"
-                              : "rgba(255, 140, 0, 0.12)",
-                          },
-                          isApproved && !isSelected && {
-                            borderColor: isDark ? "#374151" : "#E2E8F0",
-                            backgroundColor: isDark ? "#121826" : "#FDFCF4",
-                          },
+                          isApproved &&
+                            isSelected && {
+                              borderColor: isDark ? "#FFB74D" : "#FF8C00",
+                              backgroundColor: isDark
+                                ? "rgba(255, 183, 77, 0.2)"
+                                : "rgba(255, 140, 0, 0.12)",
+                            },
+                          isApproved &&
+                            !isSelected && {
+                              borderColor: isDark ? "#374151" : "#E2E8F0",
+                              backgroundColor: isDark ? "#121826" : "#FDFCF4",
+                            },
                           !isApproved && {
                             borderColor: isDark ? "#2A3649" : "#E2E8F0",
                             backgroundColor: isDark ? "#161E2E" : "#F1F5F9",
@@ -963,14 +1008,16 @@ export default function CreateServiceModal() {
                               color: isDark ? "#64748B" : "#94A3B8",
                               fontWeight: "400",
                             },
-                            isApproved && isSelected && {
-                              color: isDark ? "#FFB74D" : "#FF8C00",
-                              fontWeight: "700",
-                            },
-                            isApproved && !isSelected && {
-                              color: isDark ? "#FDFCF4" : "#283593",
-                              fontWeight: "500",
-                            },
+                            isApproved &&
+                              isSelected && {
+                                color: isDark ? "#FFB74D" : "#FF8C00",
+                                fontWeight: "700",
+                              },
+                            isApproved &&
+                              !isSelected && {
+                                color: isDark ? "#FDFCF4" : "#283593",
+                                fontWeight: "500",
+                              },
                           ]}
                         >
                           {oficio.nombre_oficio}
@@ -990,7 +1037,8 @@ export default function CreateServiceModal() {
                       { color: isDark ? "#FDFCF4" : "#283593" },
                     ]}
                   >
-                    Precio Estimado (ARS) <Text style={styles.requiredAsterisk}>*</Text>
+                    Precio Estimado (ARS){" "}
+                    <Text style={styles.requiredAsterisk}>*</Text>
                   </Text>
                   <View
                     style={[
@@ -1030,7 +1078,8 @@ export default function CreateServiceModal() {
                       { color: isDark ? "#FDFCF4" : "#283593" },
                     ]}
                   >
-                    Duración Estimada <Text style={styles.requiredAsterisk}>*</Text>
+                    Duración Estimada{" "}
+                    <Text style={styles.requiredAsterisk}>*</Text>
                   </Text>
                   <TextInput
                     style={[
@@ -1138,8 +1187,9 @@ export default function CreateServiceModal() {
                     { color: isDark ? "#94A3B8" : "#475569" },
                   ]}
                 >
-                  Genera automáticamente un texto persuasivo, claro y profesional
-                  adaptado al título de tu servicio para captar más clientes.
+                  Genera automáticamente un texto persuasivo, claro y
+                  profesional adaptado al título de tu servicio para captar más
+                  clientes.
                 </Text>
 
                 <TouchableOpacity
@@ -1181,8 +1231,10 @@ export default function CreateServiceModal() {
                           styles.aiLoadingText,
                           { color: isDark ? "#33EFA5" : "#283593" },
                         ]}
+                        numberOfLines={1}
+                        ellipsizeMode="tail"
                       >
-                        Generando propuesta con IA... ({aiElapsedSeconds}s / máx 10s)
+                        Generando descripción... ({aiElapsedSeconds}s)
                       </Text>
                     </View>
                   ) : (
@@ -1224,7 +1276,56 @@ export default function CreateServiceModal() {
                   )}
                 </TouchableOpacity>
 
+                {aiGenerating && (
+                  <View style={styles.aiCancelRow}>
+                    <TouchableOpacity
+                      onPress={handleCancelAIGeneration}
+                      style={styles.aiCancelBtn}
+                      activeOpacity={0.7}
+                      accessibilityRole="button"
+                      accessibilityLabel="Cancelar generación con IA"
+                    >
+                      <Ionicons
+                        name="close-circle-outline"
+                        size={14}
+                        color="#EF4444"
+                      />
+                      <Text style={styles.aiCancelBtnText}>
+                        Cancelar solicitud
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                )}
 
+                {aiError && (
+                  <View
+                    style={[
+                      styles.aiErrorBadge,
+                      {
+                        backgroundColor: isDark
+                          ? "rgba(239, 68, 68, 0.15)"
+                          : "#FEF2F2",
+                        borderColor: "#EF4444",
+                      },
+                    ]}
+                    accessible={true}
+                    accessibilityRole="alert"
+                  >
+                    <Ionicons
+                      name="alert-circle"
+                      size={16}
+                      color={isDark ? "#FCA5A5" : "#DC2626"}
+                    />
+                    <Text
+                      style={[
+                        styles.aiErrorText,
+                        { color: isDark ? "#FCA5A5" : "#991B1B" },
+                      ]}
+                    >
+                      {aiError}
+                    </Text>
+                  </View>
+                )}
 
                 {aiGeneratedSuccess && (
                   <View
@@ -1249,7 +1350,8 @@ export default function CreateServiceModal() {
                         { color: isDark ? "#34D399" : "#047857" },
                       ]}
                     >
-                      ¡Texto generado con éxito! Puedes editarlo libremente en el recuadro a continuación.
+                      ¡Texto generado con éxito! Puedes editarlo libremente en
+                      el recuadro a continuación.
                     </Text>
                   </View>
                 )}
@@ -1331,7 +1433,12 @@ export default function CreateServiceModal() {
                 ]}
               >
                 <View style={styles.labelWithActionRow}>
-                  <View style={[styles.sectionHeaderWithIcon, { flex: 1, marginRight: 8 }]}>
+                  <View
+                    style={[
+                      styles.sectionHeaderWithIcon,
+                      { flex: 1, marginRight: 8 },
+                    ]}
+                  >
                     <Ionicons
                       name="images-outline"
                       size={18}
@@ -1340,7 +1447,11 @@ export default function CreateServiceModal() {
                     <Text
                       style={[
                         styles.label,
-                        { color: isDark ? "#FDFCF4" : "#283593", marginBottom: 0, flex: 1 },
+                        {
+                          color: isDark ? "#FDFCF4" : "#283593",
+                          marginBottom: 0,
+                          flex: 1,
+                        },
                       ]}
                       numberOfLines={1}
                     >
@@ -1410,8 +1521,8 @@ export default function CreateServiceModal() {
                     { color: isDark ? "#94A3B8" : "#475569" },
                   ]}
                 >
-                  Adjunta hasta 3 fotos de trabajos reales realizados para aumentar la
-                  confianza de tus clientes potenciales.
+                  Adjunta hasta 3 fotos de trabajos reales realizados para
+                  aumentar la confianza de tus clientes potenciales.
                 </Text>
 
                 {fotos.length < 3 && (
@@ -1471,7 +1582,6 @@ export default function CreateServiceModal() {
                     </TouchableOpacity>
                   </View>
                 )}
-
 
                 <View style={styles.photosGrid}>
                   {fotos.map((uri, idx) => (
@@ -1549,7 +1659,9 @@ export default function CreateServiceModal() {
                 <View style={{ flex: 1, paddingRight: 12 }}>
                   <View style={styles.switchTitleRow}>
                     <Ionicons
-                      name={servicioActivo ? "checkmark-circle" : "pause-circle"}
+                      name={
+                        servicioActivo ? "checkmark-circle" : "pause-circle"
+                      }
                       size={18}
                       color={
                         servicioActivo
@@ -1608,14 +1720,19 @@ export default function CreateServiceModal() {
                   ]}
                 >
                   <View style={styles.dangerZoneHeader}>
-                    <Ionicons name="warning-outline" size={18} color="#EF4444" />
+                    <Ionicons
+                      name="warning-outline"
+                      size={18}
+                      color="#EF4444"
+                    />
                     <Text style={styles.dangerZoneTitle}>
                       Gestión del Servicio
                     </Text>
                   </View>
 
                   <Text style={styles.dangerZoneSubtitle}>
-                    Si ya no ofreces este trabajo, puedes darlo de baja permanentemente.
+                    Si ya no ofreces este trabajo, puedes darlo de baja
+                    permanentemente.
                   </Text>
 
                   <TouchableOpacity
@@ -2061,12 +2178,18 @@ const styles = StyleSheet.create({
   aiLoadingRow: {
     flexDirection: "row",
     alignItems: "center",
+    justifyContent: "center",
     gap: 8,
+    width: "100%",
+    paddingHorizontal: 8,
+    overflow: "hidden",
   },
   aiLoadingText: {
     fontFamily: FONT_FAMILY,
     fontSize: 13,
     fontWeight: "700",
+    flexShrink: 1,
+    textAlign: "center",
   },
   aiCancelRow: {
     alignItems: "center",
@@ -2093,6 +2216,22 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   aiSuccessText: {
+    fontFamily: FONT_FAMILY,
+    fontSize: 12,
+    fontWeight: "600",
+    flex: 1,
+    lineHeight: 16,
+  },
+  aiErrorBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 10,
+    borderWidth: 1,
+  },
+  aiErrorText: {
     fontFamily: FONT_FAMILY,
     fontSize: 12,
     fontWeight: "600",
