@@ -1,43 +1,43 @@
-import React, { useState, useRef, useEffect, useCallback } from 'react';
+import { Ionicons } from "@/components/ui/VectorIcons";
+import { useAccessibility } from "@/context/AccessibilityContext";
+import { useAuth } from "@/context/AuthContext";
+import { useChatSocket } from "@/hooks/useChatSocket";
+import { useRouter } from "@/navigation/routerCompat";
+import { apiClient } from "@/utils/api";
+import { renderPortal } from "@/utils/portal";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
-  View,
-  Text,
-  Image,
-  TouchableOpacity,
-  TextInput,
-  ScrollView,
-  KeyboardAvoidingView,
-  Platform,
-  StyleSheet,
-  Alert,
   ActivityIndicator,
+  Alert,
   Animated,
-  Modal,
+  Image,
+  KeyboardAvoidingView,
   Linking,
-} from 'react-native';
-import { Ionicons } from '@/components/ui/VectorIcons';
-import { useRouter } from '@/navigation/routerCompat';
-import { IncomingCallModal } from './IncomingCallModal';
-import { OutgoingCallModal } from './OutgoingCallModal';
-import { useAccessibility } from '@/context/AccessibilityContext';
-import { useAuth } from '@/context/AuthContext';
-import { useChatSocket } from '@/hooks/useChatSocket';
-import { apiClient } from '@/utils/api';
-import { renderPortal } from '@/utils/portal';
-import { VoiceNotePlayer } from './VoiceNotePlayer';
+  Modal,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from "react-native";
 import {
-  isPropuestaVisita,
-  parsePropuestaVisita,
+  buildGoogleCalendarUrl,
   formatPropuestaVisita,
   isAudioAttachment,
-  buildGoogleCalendarUrl,
-  type PropuestaVisitaData,
+  isPropuestaVisita,
+  parsePropuestaVisita,
   type ChatSession,
+  type PropuestaVisitaData,
   type UserRole,
-} from '../../types/chat';
-import { analizarSeguridadMensaje } from '../../utils/security';
+} from "../../types/chat";
+import { analizarSeguridadMensaje } from "../../utils/security";
+import { IncomingCallModal } from "./IncomingCallModal";
+import { OutgoingCallModal } from "./OutgoingCallModal";
+import { VoiceNotePlayer } from "./VoiceNotePlayer";
 
-const TypingDots = ({ color = '#FF8C00' }: { color?: string }) => {
+const TypingDots = ({ color = "#FF8C00" }: { color?: string }) => {
   const dot1 = useRef(new Animated.Value(0)).current;
   const dot2 = useRef(new Animated.Value(0)).current;
   const dot3 = useRef(new Animated.Value(0)).current;
@@ -51,15 +51,15 @@ const TypingDots = ({ color = '#FF8C00' }: { color?: string }) => {
             Animated.timing(val, {
               toValue: -4,
               duration: 250,
-              useNativeDriver: Platform.OS !== 'web',
+              useNativeDriver: Platform.OS !== "web",
             }),
             Animated.timing(val, {
               toValue: 0,
               duration: 250,
-              useNativeDriver: Platform.OS !== 'web',
+              useNativeDriver: Platform.OS !== "web",
             }),
             Animated.delay(250),
-          ])
+          ]),
         ),
       ]);
 
@@ -81,13 +81,22 @@ const TypingDots = ({ color = '#FF8C00' }: { color?: string }) => {
   return (
     <View style={styles.typingDotsContainer}>
       <Animated.View
-        style={[styles.typingDot, { backgroundColor: color, transform: [{ translateY: dot1 }] }]}
+        style={[
+          styles.typingDot,
+          { backgroundColor: color, transform: [{ translateY: dot1 }] },
+        ]}
       />
       <Animated.View
-        style={[styles.typingDot, { backgroundColor: color, transform: [{ translateY: dot2 }] }]}
+        style={[
+          styles.typingDot,
+          { backgroundColor: color, transform: [{ translateY: dot2 }] },
+        ]}
       />
       <Animated.View
-        style={[styles.typingDot, { backgroundColor: color, transform: [{ translateY: dot3 }] }]}
+        style={[
+          styles.typingDot,
+          { backgroundColor: color, transform: [{ translateY: dot3 }] },
+        ]}
       />
     </View>
   );
@@ -98,39 +107,43 @@ interface Props {
   activeRole: UserRole;
   colors: any;
   isDark?: boolean;
+  clearedAt?: number;
   onBack: () => void;
   onSendMessage: (chatId: string, text: string) => void;
 }
 
 const getDefaultSuggestions = (role: UserRole) =>
-  role === 'CLIENTE'
+  role === "CLIENTE"
     ? [
-      '¿A qué hora podrías pasar a revisar?',
-      '¿Qué repuestos o materiales necesitarías?',
-      '¡Genial, te espero entonces! Muchas gracias.',
-    ]
+        "¿A qué hora podrías pasar a revisar?",
+        "¿Qué repuestos o materiales necesitarías?",
+        "¡Genial, te espero entonces! Muchas gracias.",
+      ]
     : [
-      '¡Genial, la espero entonces!',
-      'Estoy en camino al domicilio 🚗',
-      'Llego en aproximadamente 15 minutos.',
-    ];
+        "¡Genial, la espero entonces!",
+        "Estoy en camino al domicilio 🚗",
+        "Llego en aproximadamente 15 minutos.",
+      ];
 
 export const ActiveConversation: React.FC<Props> = ({
   chat,
   activeRole,
   colors,
   isDark = false,
+  clearedAt,
   onBack,
   onSendMessage,
 }) => {
-  const [inputText, setInputText] = useState('');
+  const [inputText, setInputText] = useState("");
   const [sugerencias, setSugerencias] = useState<string[]>(() =>
-    getDefaultSuggestions(activeRole)
+    getDefaultSuggestions(activeRole),
   );
-  const [cargandoSugerencias, setCargandoSugerencias] = useState<boolean>(false);
+  const [cargandoSugerencias, setCargandoSugerencias] =
+    useState<boolean>(false);
   const [selectedImage, setSelectedImage] = useState<string | null>(null);
   const [isZoomed, setIsZoomed] = useState<boolean>(false);
-  const [mostrarModalSeguridad, setMostrarModalSeguridad] = useState<boolean>(false);
+  const [mostrarModalSeguridad, setMostrarModalSeguridad] =
+    useState<boolean>(false);
   const scrollViewRef = useRef<ScrollView>(null);
   const textInputRef = useRef<TextInput>(null);
   const { voiceDictation, scaleFont } = useAccessibility();
@@ -139,11 +152,13 @@ export const ActiveConversation: React.FC<Props> = ({
   const isUserTheProfessional =
     usuario?.id && chat.client?.id
       ? usuario.id !== chat.client.id
-      : activeRole === 'PROFESIONAL';
+      : activeRole === "PROFESIONAL";
 
   const otherPerson = isUserTheProfessional ? chat.client : chat.professional;
   const currentPerson = isUserTheProfessional ? chat.professional : chat.client;
-  const effectiveRole: UserRole = isUserTheProfessional ? 'PROFESIONAL' : 'CLIENTE';
+  const effectiveRole: UserRole = isUserTheProfessional
+    ? "PROFESIONAL"
+    : "CLIENTE";
 
   const router = useRouter();
   const currentUserId = usuario?.id || currentPerson.id;
@@ -181,19 +196,26 @@ export const ActiveConversation: React.FC<Props> = ({
   const [escrowBannerMinimizado, setEscrowBannerMinimizado] = useState(false);
   const [mostrarMenuOpciones, setMostrarMenuOpciones] = useState(false);
   const [mostrarModalBloqueo, setMostrarModalBloqueo] = useState(false);
-  const [motivoBloqueo, setMotivoBloqueo] = useState('Trato inadecuado o irrespetuoso');
-  const [detalleBloqueo, setDetalleBloqueo] = useState('');
+  const [motivoBloqueo, setMotivoBloqueo] = useState(
+    "Trato inadecuado o irrespetuoso",
+  );
+  const [detalleBloqueo, setDetalleBloqueo] = useState("");
   const [bloqueando, setBloqueando] = useState(false);
 
   const [mostrarModalDenuncia, setMostrarModalDenuncia] = useState(false);
-  const [tipoMotivoDenuncia, setTipoMotivoDenuncia] = useState('PAGO_FUERA_PLATAFORMA');
-  const [detalleDenuncia, setDetalleDenuncia] = useState('');
+  const [tipoMotivoDenuncia, setTipoMotivoDenuncia] = useState(
+    "PAGO_FUERA_PLATAFORMA",
+  );
+  const [detalleDenuncia, setDetalleDenuncia] = useState("");
   const [bloquearAlDenunciar, setBloquearAlDenunciar] = useState(true);
   const [denunciando, setDenunciando] = useState(false);
 
   const handleBloquearUsuario = async () => {
     if (!motivoBloqueo.trim()) {
-      Alert.alert('Campo requerido', 'Por favor selecciona un motivo para el bloqueo.');
+      Alert.alert(
+        "Campo requerido",
+        "Por favor selecciona un motivo para el bloqueo.",
+      );
       return;
     }
     setBloqueando(true);
@@ -203,24 +225,24 @@ export const ActiveConversation: React.FC<Props> = ({
         : motivoBloqueo;
 
       const res = await apiClient(`/api/chat/${chat.id}/bloquear`, {
-        method: 'POST',
+        method: "POST",
         body: JSON.stringify({ motivo: motivoFinal, denunciar: false }),
       });
 
       if (!res.ok) {
         const errData = await res.json();
-        throw new Error(errData.error || 'Error al procesar el bloqueo');
+        throw new Error(errData.error || "Error al procesar el bloqueo");
       }
 
       setMostrarModalBloqueo(false);
-      setDetalleBloqueo('');
+      setDetalleBloqueo("");
       Alert.alert(
-        'Usuario Bloqueado',
-        'Se ha bloqueado la comunicación y videollamadas con este usuario. La solicitud ha sido cerrada.'
+        "Usuario Bloqueado",
+        "Se ha bloqueado la comunicación y videollamadas con este usuario. La solicitud ha sido cerrada.",
       );
       recargarHistorial();
     } catch (err: any) {
-      Alert.alert('Error', err.message || 'No se pudo completar el bloqueo');
+      Alert.alert("Error", err.message || "No se pudo completar el bloqueo");
     } finally {
       setBloqueando(false);
     }
@@ -228,13 +250,16 @@ export const ActiveConversation: React.FC<Props> = ({
 
   const handleDenunciarUsuario = async () => {
     if (!detalleDenuncia.trim()) {
-      Alert.alert('Campo requerido', 'Por favor describe los detalles de la denuncia.');
+      Alert.alert(
+        "Campo requerido",
+        "Por favor describe los detalles de la denuncia.",
+      );
       return;
     }
     setDenunciando(true);
     try {
       const res = await apiClient(`/api/reportes/crear`, {
-        method: 'POST',
+        method: "POST",
         body: JSON.stringify({
           denunciado_id: otherPerson.id,
           solicitud_id: chat.id,
@@ -246,20 +271,20 @@ export const ActiveConversation: React.FC<Props> = ({
 
       if (!res.ok) {
         const errData = await res.json();
-        throw new Error(errData.error || 'Error al registrar la denuncia');
+        throw new Error(errData.error || "Error al registrar la denuncia");
       }
 
       setMostrarModalDenuncia(false);
-      setDetalleDenuncia('');
+      setDetalleDenuncia("");
       Alert.alert(
-        'Denuncia Enviada',
-        'Tu denuncia fue remitida a la bandeja de auditoría del Administrador para su resolución disciplinaria.'
+        "Denuncia Enviada",
+        "Tu denuncia fue remitida a la bandeja de auditoría del Administrador para su resolución disciplinaria.",
       );
       if (bloquearAlDenunciar) {
         recargarHistorial();
       }
     } catch (err: any) {
-      Alert.alert('Error', err.message || 'No se pudo enviar la denuncia');
+      Alert.alert("Error", err.message || "No se pudo enviar la denuncia");
     } finally {
       setDenunciando(false);
     }
@@ -268,18 +293,26 @@ export const ActiveConversation: React.FC<Props> = ({
   useEffect(() => {
     if (salaUrlActiva && chat.id) {
       router.push({
-        pathname: '/call/[id]' as any,
+        pathname: "/call/[id]" as any,
         params: {
           id: chat.id,
           roomUrl: encodeURIComponent(salaUrlActiva),
           otherName: otherPerson.name,
-          otherAvatar: typeof otherPerson.avatar === 'string' ? otherPerson.avatar : '',
+          otherAvatar:
+            typeof otherPerson.avatar === "string" ? otherPerson.avatar : "",
           role: effectiveRole,
         },
       });
       setSalaUrlActiva(null);
     }
-  }, [salaUrlActiva, chat.id, otherPerson, effectiveRole, router, setSalaUrlActiva]);
+  }, [
+    salaUrlActiva,
+    chat.id,
+    otherPerson,
+    effectiveRole,
+    router,
+    setSalaUrlActiva,
+  ]);
 
   const [grabandoAudio, setGrabandoAudio] = useState(false);
   const [segundosGrabacion, setSegundosGrabacion] = useState(0);
@@ -291,25 +324,38 @@ export const ActiveConversation: React.FC<Props> = ({
   useEffect(() => {
     return () => {
       if (timerGrabacionRef.current) clearInterval(timerGrabacionRef.current);
-      if (webMediaRecorderRef.current && webMediaRecorderRef.current.state !== 'inactive') {
-        webMediaRecorderRef.current.stream?.getTracks?.().forEach((t: any) => t.stop());
+      if (
+        webMediaRecorderRef.current &&
+        webMediaRecorderRef.current.state !== "inactive"
+      ) {
+        webMediaRecorderRef.current.stream
+          ?.getTracks?.()
+          .forEach((t: any) => t.stop());
       }
     };
   }, []);
 
   const iniciarGrabacionAudio = async () => {
     if (estaBloqueado) {
-      Alert.alert('Chat Cerrado', 'No se pueden enviar mensajes de voz en este estado.');
+      Alert.alert(
+        "Chat Cerrado",
+        "No se pueden enviar mensajes de voz en este estado.",
+      );
       return;
     }
 
     try {
-      if (Platform.OS === 'web') {
+      if (Platform.OS === "web") {
         if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-          Alert.alert('No soportado', 'Tu navegador no soporta captura de audio directa.');
+          Alert.alert(
+            "No soportado",
+            "Tu navegador no soporta captura de audio directa.",
+          );
           return;
         }
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const stream = await navigator.mediaDevices.getUserMedia({
+          audio: true,
+        });
         const mediaRecorder = new (window as any).MediaRecorder(stream);
         webMediaRecorderRef.current = mediaRecorder;
         webAudioChunksRef.current = [];
@@ -327,10 +373,16 @@ export const ActiveConversation: React.FC<Props> = ({
           setSegundosGrabacion((prev) => prev + 1);
         }, 1000);
       } else {
-        const { NativeAudioRecorder, requestRecordingPermissionsAsync } = require('@/utils/audioCompat');
+        const {
+          NativeAudioRecorder,
+          requestRecordingPermissionsAsync,
+        } = require("@/utils/audioCompat");
         const perm = await requestRecordingPermissionsAsync();
         if (!perm.granted) {
-          Alert.alert('Permiso requerido', 'Se requiere acceso al micrófono para grabar notas de voz.');
+          Alert.alert(
+            "Permiso requerido",
+            "Se requiere acceso al micrófono para grabar notas de voz.",
+          );
           return;
         }
 
@@ -346,8 +398,11 @@ export const ActiveConversation: React.FC<Props> = ({
         }, 1000);
       }
     } catch (err: any) {
-      console.error('Error al iniciar grabación de audio:', err);
-      Alert.alert('Micrófono', err?.message || 'No se pudo acceder al micrófono.');
+      console.error("Error al iniciar grabación de audio:", err);
+      Alert.alert(
+        "Micrófono",
+        err?.message || "No se pudo acceder al micrófono.",
+      );
       setGrabandoAudio(false);
       if (timerGrabacionRef.current) clearInterval(timerGrabacionRef.current);
     }
@@ -360,13 +415,15 @@ export const ActiveConversation: React.FC<Props> = ({
     setSegundosGrabacion(0);
 
     try {
-      if (Platform.OS === 'web') {
+      if (Platform.OS === "web") {
         const recorder = webMediaRecorderRef.current;
-        if (!recorder || recorder.state === 'inactive') return;
+        if (!recorder || recorder.state === "inactive") return;
 
         recorder.onstop = () => {
-          const mimeType = recorder.mimeType || 'audio/webm';
-          const audioBlob = new Blob(webAudioChunksRef.current, { type: mimeType });
+          const mimeType = recorder.mimeType || "audio/webm";
+          const audioBlob = new Blob(webAudioChunksRef.current, {
+            type: mimeType,
+          });
           subirNotaAudio(audioBlob, duracionFinal);
 
           recorder.stream?.getTracks?.().forEach((track: any) => track.stop());
@@ -386,20 +443,22 @@ export const ActiveConversation: React.FC<Props> = ({
         nativeRecorderRef.current = null;
       }
     } catch (err: any) {
-      console.error('Error al detener y enviar audio:', err);
-      Alert.alert('Error', 'No se pudo procesar la nota de voz.');
+      console.error("Error al detener y enviar audio:", err);
+      Alert.alert("Error", "No se pudo procesar la nota de voz.");
     }
   };
 
   const cancelarGrabacionAudio = () => {
     if (timerGrabacionRef.current) clearInterval(timerGrabacionRef.current);
-    if (Platform.OS === 'web') {
+    if (Platform.OS === "web") {
       if (webMediaRecorderRef.current) {
         webMediaRecorderRef.current.onstop = null;
-        if (webMediaRecorderRef.current.state !== 'inactive') {
+        if (webMediaRecorderRef.current.state !== "inactive") {
           webMediaRecorderRef.current.stop();
         }
-        webMediaRecorderRef.current.stream?.getTracks?.().forEach((track: any) => track.stop());
+        webMediaRecorderRef.current.stream
+          ?.getTracks?.()
+          .forEach((track: any) => track.stop());
         webMediaRecorderRef.current = null;
       }
       webAudioChunksRef.current = [];
@@ -407,7 +466,7 @@ export const ActiveConversation: React.FC<Props> = ({
       if (nativeRecorderRef.current) {
         try {
           nativeRecorderRef.current.stop();
-        } catch (_) { }
+        } catch (_) {}
         nativeRecorderRef.current = null;
       }
     }
@@ -417,31 +476,36 @@ export const ActiveConversation: React.FC<Props> = ({
 
   const estaBloqueado =
     socketBloqueado ||
-    estadoSolicitud === 'FINALIZADO' ||
-    estadoSolicitud === 'DISPUTA' ||
-    estadoSolicitud === 'BLOQUEADO' ||
-    chat.status === 'COMPLETADO';
+    estadoSolicitud === "FINALIZADO" ||
+    estadoSolicitud === "DISPUTA" ||
+    estadoSolicitud === "BLOQUEADO" ||
+    chat.status === "COMPLETADO";
 
   const [variacion, setVariacion] = useState(0);
 
-  const cargarSugerencias = useCallback(async (vOffset?: number) => {
-    if (!chat.id || estaBloqueado) return;
-    try {
-      setCargandoSugerencias(true);
-      const v = typeof vOffset === 'number' ? vOffset : variacion;
-      const res = await apiClient(`/api/chat/${chat.id}/sugerencias-ia?variacion=${v}`);
-      if (res.ok) {
-        const data = await res.json();
-        if (Array.isArray(data?.sugerencias) && data.sugerencias.length > 0) {
-          setSugerencias(data.sugerencias);
+  const cargarSugerencias = useCallback(
+    async (vOffset?: number) => {
+      if (!chat.id || estaBloqueado) return;
+      try {
+        setCargandoSugerencias(true);
+        const v = typeof vOffset === "number" ? vOffset : variacion;
+        const res = await apiClient(
+          `/api/chat/${chat.id}/sugerencias-ia?variacion=${v}`,
+        );
+        if (res.ok) {
+          const data = await res.json();
+          if (Array.isArray(data?.sugerencias) && data.sugerencias.length > 0) {
+            setSugerencias(data.sugerencias);
+          }
         }
+      } catch (err: any) {
+        console.warn("Error al cargar sugerencias en móvil:", err?.message);
+      } finally {
+        setCargandoSugerencias(false);
       }
-    } catch (err: any) {
-      console.warn('Error al cargar sugerencias en móvil:', err?.message);
-    } finally {
-      setCargandoSugerencias(false);
-    }
-  }, [chat.id, estaBloqueado, variacion]);
+    },
+    [chat.id, estaBloqueado, variacion],
+  );
 
   useEffect(() => {
     cargarSugerencias();
@@ -461,16 +525,19 @@ export const ActiveConversation: React.FC<Props> = ({
     materiales: string;
     nota: string;
   }>({
-    fecha: new Date(Date.now() + 86400000).toISOString().split('T')[0],
-    hora: '14:00 a 16:00 hs',
-    presupuesto: chat.escrowAmount || '',
-    materiales: '',
-    nota: '',
+    fecha: new Date(Date.now() + 86400000).toISOString().split("T")[0],
+    hora: "14:00 a 16:00 hs",
+    presupuesto: chat.escrowAmount || "",
+    materiales: "",
+    nota: "",
   });
 
   const handleEnviarPropuesta = () => {
     if (!formPropuesta.fecha || !formPropuesta.hora) {
-      Alert.alert('Datos requeridos', 'Por favor ingresa la fecha y el horario estimado.');
+      Alert.alert(
+        "Datos requeridos",
+        "Por favor ingresa la fecha y el horario estimado.",
+      );
       return;
     }
     const payload = formatPropuestaVisita({
@@ -479,32 +546,35 @@ export const ActiveConversation: React.FC<Props> = ({
       presupuesto: formPropuesta.presupuesto.trim() || undefined,
       materiales: formPropuesta.materiales.trim() || undefined,
       nota: formPropuesta.nota.trim() || undefined,
-      estado: 'PENDIENTE',
+      estado: "PENDIENTE",
     });
     enviarMensajeSocket(payload);
     setMostrarModalPropuesta(false);
     setFormPropuesta({
-      fecha: new Date(Date.now() + 86400000).toISOString().split('T')[0],
-      hora: '14:00 a 16:00 hs',
-      presupuesto: chat.escrowAmount || '',
-      materiales: '',
-      nota: '',
+      fecha: new Date(Date.now() + 86400000).toISOString().split("T")[0],
+      hora: "14:00 a 16:00 hs",
+      presupuesto: chat.escrowAmount || "",
+      materiales: "",
+      nota: "",
     });
   };
 
-  const handleConfirmarVisita = async (mensajeId: string, propuesta: PropuestaVisitaData) => {
-    const confirmText = `✅ ¡Visita técnica confirmada! Acordamos para el ${propuesta.fecha} (${propuesta.hora}). Presupuesto acordado: ${propuesta.presupuesto || 'A convenir'}.`;
-    await responderPropuesta(mensajeId, 'ACEPTADA', confirmText);
+  const handleConfirmarVisita = async (
+    mensajeId: string,
+    propuesta: PropuestaVisitaData,
+  ) => {
+    const confirmText = `✅ ¡Visita técnica confirmada! Acordamos para el ${propuesta.fecha} (${propuesta.hora}). Presupuesto acordado: ${propuesta.presupuesto || "A convenir"}.`;
+    await responderPropuesta(mensajeId, "ACEPTADA", confirmText);
     Alert.alert(
-      '¡Visita Confirmada!',
+      "¡Visita Confirmada!",
       `La visita técnica fue confirmada para el ${propuesta.fecha} (${propuesta.hora}). ¿Deseas agregar el recordatorio a tu Google Calendar?`,
       [
-        { text: 'Más tarde', style: 'cancel' },
+        { text: "Más tarde", style: "cancel" },
         {
-          text: '📅 Agregar a Calendar',
+          text: "📅 Agregar a Calendar",
           onPress: () => handleAgregarGoogleCalendar(propuesta),
         },
-      ]
+      ],
     );
   };
 
@@ -512,49 +582,61 @@ export const ActiveConversation: React.FC<Props> = ({
     const url = buildGoogleCalendarUrl(
       propuesta,
       otherPerson.name,
-      otherPerson.profession
+      otherPerson.profession,
     );
-    if (Platform.OS === 'web') {
-      if (typeof window !== 'undefined') {
-        window.open(url, '_blank', 'noopener,noreferrer');
+    if (Platform.OS === "web") {
+      if (typeof window !== "undefined") {
+        window.open(url, "_blank", "noopener,noreferrer");
       }
     } else {
       Linking.openURL(url).catch((err) => {
-        console.warn('Error al abrir Google Calendar:', err);
-        Alert.alert('Error', 'No se pudo abrir Google Calendar.');
+        console.warn("Error al abrir Google Calendar:", err);
+        Alert.alert("Error", "No se pudo abrir Google Calendar.");
       });
     }
   };
 
-  const handlePedirReprogramacion = async (mensajeId: string, propuesta: PropuestaVisitaData) => {
+  const handlePedirReprogramacion = async (
+    mensajeId: string,
+    propuesta: PropuestaVisitaData,
+  ) => {
     const reprogramText = `🔄 Hola, he visto la propuesta para el ${propuesta.fecha} (${propuesta.hora}), pero necesitaría coordinar otro horario si es posible.`;
-    await responderPropuesta(mensajeId, 'REPROGRAMAR', reprogramText);
+    await responderPropuesta(mensajeId, "REPROGRAMAR", reprogramText);
   };
 
   const avatarSource =
-    typeof otherPerson.avatar === 'string' && otherPerson.avatar.trim() !== ''
+    typeof otherPerson.avatar === "string" && otherPerson.avatar.trim() !== ""
       ? { uri: otherPerson.avatar }
       : {
-        uri: `https://ui-avatars.com/api/?name=${encodeURIComponent(
-          otherPerson.name || 'Usuario'
-        )}&background=283593&color=fff`,
-      };
+          uri: `https://ui-avatars.com/api/?name=${encodeURIComponent(
+            otherPerson.name || "Usuario",
+          )}&background=283593&color=fff`,
+        };
+
+  const mensajesFiltrados = clearedAt
+    ? socketMensajes.filter((sm) => {
+        const msgTime = sm.enviado_en ? new Date(sm.enviado_en).getTime() : 0;
+        return Number.isNaN(msgTime) || msgTime > clearedAt;
+      })
+    : socketMensajes;
 
   const listaMensajes =
-    socketMensajes.length > 0
-      ? socketMensajes.map((sm) => ({
-        id: sm.id,
-        senderId: sm.remitente_id,
-        text: sm.contenido,
-        adjunto_url: sm.adjunto_url,
-        timestamp: new Date(sm.enviado_en).toLocaleTimeString([], {
-          hour: '2-digit',
-          minute: '2-digit',
-        }),
-        leido: sm.leido,
-        status: sm.status,
-      }))
-      : (chat.messages || []);
+    mensajesFiltrados.length > 0
+      ? mensajesFiltrados.map((sm) => ({
+          id: sm.id,
+          senderId: sm.remitente_id,
+          text: sm.contenido,
+          adjunto_url: sm.adjunto_url,
+          timestamp: new Date(sm.enviado_en).toLocaleTimeString([], {
+            hour: "2-digit",
+            minute: "2-digit",
+          }),
+          leido: sm.leido,
+          status: sm.status,
+        }))
+      : clearedAt
+        ? []
+        : chat.messages || [];
 
   const handleSend = () => {
     if (!inputText.trim() || estaBloqueado) return;
@@ -567,13 +649,13 @@ export const ActiveConversation: React.FC<Props> = ({
         `⚠️ ${riesgo.titulo}`,
         `${riesgo.mensaje}\n\n${riesgo.consejo}\n\n¿Deseas enviar el mensaje de todos modos? Recuerda que los acuerdos y pagos fuera de ExpertoYa pierden la Garantía de Pago Protegido (Escrow).`,
         [
-          { text: 'Modificar Mensaje', style: 'cancel' },
+          { text: "Modificar Mensaje", style: "cancel" },
           {
-            text: 'Enviar de todos modos',
-            style: 'destructive',
+            text: "Enviar de todos modos",
+            style: "destructive",
             onPress: () => ejecutarEnvio(inputText.trim()),
           },
-        ]
+        ],
       );
       return;
     }
@@ -587,8 +669,9 @@ export const ActiveConversation: React.FC<Props> = ({
     } else {
       onSendMessage(chat.id, texto);
     }
+    onSendMessage(chat.id, texto);
 
-    setInputText('');
+    setInputText("");
     setTimeout(() => {
       scrollViewRef.current?.scrollToEnd({ animated: true });
     }, 100);
@@ -605,8 +688,8 @@ export const ActiveConversation: React.FC<Props> = ({
   const handleCameraPress = () => {
     if (estaBloqueado) {
       Alert.alert(
-        'Chat Cerrado',
-        'No se pueden enviar fotografías en un trabajo finalizado o en disputa.'
+        "Chat Cerrado",
+        "No se pueden enviar fotografías en un trabajo finalizado o en disputa.",
       );
       return;
     }
@@ -614,7 +697,10 @@ export const ActiveConversation: React.FC<Props> = ({
     if (token && usuario) {
       seleccionarYSubirFoto();
     } else {
-      Alert.alert('Cámara', 'Seleccionar foto del trabajo realizado para adjuntar.');
+      Alert.alert(
+        "Cámara",
+        "Seleccionar foto del trabajo realizado para adjuntar.",
+      );
     }
   };
 
@@ -625,7 +711,7 @@ export const ActiveConversation: React.FC<Props> = ({
   const renderStatusTicks = (msg: any, isCurrentUser: boolean) => {
     if (!isCurrentUser) return null;
 
-    if (msg.leido || msg.status === 'LEIDO') {
+    if (msg.leido || msg.status === "LEIDO") {
       return (
         <Ionicons
           name="checkmark-done"
@@ -635,7 +721,7 @@ export const ActiveConversation: React.FC<Props> = ({
         />
       );
     }
-    if (msg.status === 'ENTREGADO') {
+    if (msg.status === "ENTREGADO") {
       return (
         <Ionicons
           name="checkmark-done"
@@ -645,7 +731,7 @@ export const ActiveConversation: React.FC<Props> = ({
         />
       );
     }
-    if (msg.status === 'ENVIADO') {
+    if (msg.status === "ENVIADO") {
       return (
         <Ionicons
           name="checkmark"
@@ -655,7 +741,7 @@ export const ActiveConversation: React.FC<Props> = ({
         />
       );
     }
-    if (msg.status === 'ENVIANDO') {
+    if (msg.status === "ENVIANDO") {
       return (
         <Ionicons
           name="time-outline"
@@ -678,7 +764,7 @@ export const ActiveConversation: React.FC<Props> = ({
 
   return (
     <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      behavior={Platform.OS === "ios" ? "padding" : undefined}
       style={[styles.container, { backgroundColor: colors.background }]}
     >
       <View
@@ -686,7 +772,7 @@ export const ActiveConversation: React.FC<Props> = ({
           styles.header,
           {
             backgroundColor: colors.backgroundElement,
-            borderBottomColor: isDark ? '#374151' : '#F1F5F9',
+            borderBottomColor: isDark ? "#374151" : "#F1F5F9",
           },
         ]}
       >
@@ -714,7 +800,7 @@ export const ActiveConversation: React.FC<Props> = ({
               <Text
                 style={[
                   styles.headerProfession,
-                  { color: '#FF8C00', fontWeight: '700' },
+                  { color: "#FF8C00", fontWeight: "700" },
                 ]}
                 numberOfLines={1}
               >
@@ -722,7 +808,10 @@ export const ActiveConversation: React.FC<Props> = ({
               </Text>
             ) : (
               <Text
-                style={[styles.headerProfession, { color: colors.textSecondary }]}
+                style={[
+                  styles.headerProfession,
+                  { color: colors.textSecondary },
+                ]}
                 numberOfLines={1}
               >
                 {otherPerson.profession}
@@ -731,7 +820,7 @@ export const ActiveConversation: React.FC<Props> = ({
           </View>
         </View>
 
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
           {!estaBloqueado && (
             <TouchableOpacity
               style={styles.videoButton}
@@ -755,7 +844,7 @@ export const ActiveConversation: React.FC<Props> = ({
             <Ionicons
               name="ellipsis-vertical"
               size={22}
-              color={isDark ? '#FDFCF4' : '#283593'}
+              color={isDark ? "#FDFCF4" : "#283593"}
             />
           </TouchableOpacity>
         </View>
@@ -765,29 +854,33 @@ export const ActiveConversation: React.FC<Props> = ({
         <View
           style={[
             styles.blockedBanner,
-            (estadoSolicitud === 'BLOQUEADO' || socketBloqueado) && {
-              backgroundColor: isDark ? 'rgba(239, 68, 68, 0.15)' : '#FEE2E2',
-              borderBottomColor: isDark ? 'rgba(239, 68, 68, 0.3)' : '#FCA5A5',
+            (estadoSolicitud === "BLOQUEADO" || socketBloqueado) && {
+              backgroundColor: isDark ? "rgba(239, 68, 68, 0.15)" : "#FEE2E2",
+              borderBottomColor: isDark ? "rgba(239, 68, 68, 0.3)" : "#FCA5A5",
             },
           ]}
         >
           <Ionicons
-            name={estadoSolicitud === 'BLOQUEADO' || socketBloqueado ? 'ban' : 'lock-closed'}
+            name={
+              estadoSolicitud === "BLOQUEADO" || socketBloqueado
+                ? "ban"
+                : "lock-closed"
+            }
             size={18}
             color="#EF4444"
           />
           <Text
             style={[
               styles.blockedBannerText,
-              (estadoSolicitud === 'BLOQUEADO' || socketBloqueado) && {
-                color: isDark ? '#FCA5A5' : '#991B1B',
+              (estadoSolicitud === "BLOQUEADO" || socketBloqueado) && {
+                color: isDark ? "#FCA5A5" : "#991B1B",
               },
             ]}
           >
-            {estadoSolicitud === 'BLOQUEADO' || socketBloqueado
+            {estadoSolicitud === "BLOQUEADO" || socketBloqueado
               ? bloqueoInfo?.es_bloqueador
-                ? 'Has bloqueado a este usuario. La comunicación y videollamadas han sido deshabilitadas.'
-                : 'Esta conversación ha sido bloqueada. La comunicación y videollamadas han sido deshabilitadas.'
+                ? "Has bloqueado a este usuario. La comunicación y videollamadas han sido deshabilitadas."
+                : "Esta conversación ha sido bloqueada. La comunicación y videollamadas han sido deshabilitadas."
               : `Chat cerrado. La solicitud se encuentra en estado ${estadoSolicitud || chat.status}.`}
           </Text>
           <TouchableOpacity
@@ -797,9 +890,9 @@ export const ActiveConversation: React.FC<Props> = ({
             <Text
               style={{
                 fontSize: 12,
-                fontWeight: '700',
-                color: '#EF4444',
-                textDecorationLine: 'underline',
+                fontWeight: "700",
+                color: "#EF4444",
+                textDecorationLine: "underline",
               }}
             >
               Reportar
@@ -809,36 +902,40 @@ export const ActiveConversation: React.FC<Props> = ({
       )}
 
       {(() => {
-        const hasEscrow = Boolean(chat.escrowAmount && chat.escrowAmount !== '$0' && chat.escrowAmount !== '0');
+        const hasEscrow = Boolean(
+          chat.escrowAmount &&
+          chat.escrowAmount !== "$0" &&
+          chat.escrowAmount !== "0",
+        );
         return (
           <View
             style={[
               styles.escrowBanner,
               {
                 backgroundColor:
-                  chat.escrowStatus === 'RELEASED'
+                  chat.escrowStatus === "RELEASED"
                     ? isDark
-                      ? 'rgba(16, 185, 129, 0.15)'
-                      : '#ECFDF5'
+                      ? "rgba(16, 185, 129, 0.15)"
+                      : "#ECFDF5"
                     : hasEscrow
                       ? isDark
-                        ? 'rgba(0, 191, 165, 0.15)'
-                        : '#E8F8F5'
+                        ? "rgba(0, 191, 165, 0.15)"
+                        : "#E8F8F5"
                       : isDark
-                        ? '#1e293b'
-                        : '#F0FDF4',
+                        ? "#1e293b"
+                        : "#F0FDF4",
                 borderColor:
-                  chat.escrowStatus === 'RELEASED'
+                  chat.escrowStatus === "RELEASED"
                     ? isDark
-                      ? 'rgba(16, 185, 129, 0.3)'
-                      : '#A7F3D0'
+                      ? "rgba(16, 185, 129, 0.3)"
+                      : "#A7F3D0"
                     : hasEscrow
                       ? isDark
-                        ? 'rgba(0, 191, 165, 0.3)'
-                        : '#B2DFDB'
+                        ? "rgba(0, 191, 165, 0.3)"
+                        : "#B2DFDB"
                       : isDark
-                        ? '#334155'
-                        : '#BBF7D0',
+                        ? "#334155"
+                        : "#BBF7D0",
               },
             ]}
           >
@@ -849,21 +946,21 @@ export const ActiveConversation: React.FC<Props> = ({
               accessibilityRole="button"
               accessibilityLabel={
                 escrowBannerMinimizado
-                  ? 'Expandir información de custodia y pago'
-                  : 'Minimizar información de custodia y pago'
+                  ? "Expandir información de custodia y pago"
+                  : "Minimizar información de custodia y pago"
               }
             >
               <Ionicons
                 name="shield-checkmark-outline"
                 size={18}
                 color={
-                  chat.escrowStatus === 'RELEASED'
-                    ? '#10B981'
+                  chat.escrowStatus === "RELEASED"
+                    ? "#10B981"
                     : hasEscrow
                       ? isDark
-                        ? '#33EFA5'
-                        : '#00BFA5'
-                      : '#10B981'
+                        ? "#33EFA5"
+                        : "#00BFA5"
+                      : "#10B981"
                 }
               />
               <Text
@@ -871,27 +968,27 @@ export const ActiveConversation: React.FC<Props> = ({
                   styles.escrowText,
                   {
                     color:
-                      chat.escrowStatus === 'RELEASED'
-                        ? '#10B981'
+                      chat.escrowStatus === "RELEASED"
+                        ? "#10B981"
                         : hasEscrow
                           ? isDark
-                            ? '#33EFA5'
-                            : '#00897B'
-                          : '#047857',
+                            ? "#33EFA5"
+                            : "#00897B"
+                          : "#047857",
                   },
                 ]}
                 numberOfLines={1}
               >
-                {chat.escrowStatus === 'RELEASED'
+                {chat.escrowStatus === "RELEASED"
                   ? `Fondos liberados (${chat.escrowAmount})`
                   : hasEscrow
                     ? `Fondos en custodia (${chat.escrowAmount})`
-                    : 'Garantía Escrow ExpertoYa'}
+                    : "Garantía Escrow ExpertoYa"}
               </Text>
               <Ionicons
-                name={escrowBannerMinimizado ? 'chevron-down' : 'chevron-up'}
+                name={escrowBannerMinimizado ? "chevron-down" : "chevron-up"}
                 size={18}
-                color={isDark ? '#94A3B8' : '#475569'}
+                color={isDark ? "#94A3B8" : "#475569"}
               />
             </TouchableOpacity>
 
@@ -903,11 +1000,11 @@ export const ActiveConversation: React.FC<Props> = ({
                     styles.securityTipsBtn,
                     {
                       backgroundColor: isDark
-                        ? 'rgba(245, 158, 11, 0.16)'
-                        : '#FEF3C7',
+                        ? "rgba(245, 158, 11, 0.16)"
+                        : "#FEF3C7",
                       borderColor: isDark
-                        ? 'rgba(251, 191, 36, 0.35)'
-                        : '#F59E0B',
+                        ? "rgba(251, 191, 36, 0.35)"
+                        : "#F59E0B",
                     },
                   ]}
                   activeOpacity={0.8}
@@ -915,12 +1012,12 @@ export const ActiveConversation: React.FC<Props> = ({
                   <Ionicons
                     name="information-circle-outline"
                     size={16}
-                    color={isDark ? '#FBBF24' : '#B45309'}
+                    color={isDark ? "#FBBF24" : "#B45309"}
                   />
                   <Text
                     style={[
                       styles.securityTipsBtnText,
-                      { color: isDark ? '#FBBF24' : '#92400E' },
+                      { color: isDark ? "#FBBF24" : "#92400E" },
                     ]}
                   >
                     Seguridad
@@ -978,35 +1075,45 @@ export const ActiveConversation: React.FC<Props> = ({
                   { color: colors.textSecondary },
                 ]}
               >
-                {activeRole === 'CLIENTE'
+                {activeRole === "CLIENTE"
                   ? `Escribe tu mensaje a ${otherPerson.name} para coordinar los detalles del servicio.`
                   : `Inicia la respuesta para coordinar con ${otherPerson.name}.`}
               </Text>
             </View>
           ) : (
             listaMensajes.map((msg: any) => {
-              const isCallLog = typeof msg.text === 'string' && msg.text.startsWith('📞 Videollamada');
+              const isCallLog =
+                typeof msg.text === "string" &&
+                msg.text.startsWith("📞 Videollamada");
               if (isCallLog) {
-                const isFinalizada = msg.text.includes('finalizada');
+                const isFinalizada = msg.text.includes("finalizada");
                 return (
                   <View key={msg.id} style={styles.callSummaryRow}>
                     <View
                       style={[
                         styles.callSummaryBadge,
                         {
-                          backgroundColor: isDark ? 'rgba(30, 41, 59, 0.9)' : '#F1F5F9',
-                          borderColor: isFinalizada ? 'rgba(0, 191, 165, 0.4)' : 'rgba(255, 140, 0, 0.35)',
+                          backgroundColor: isDark
+                            ? "rgba(30, 41, 59, 0.9)"
+                            : "#F1F5F9",
+                          borderColor: isFinalizada
+                            ? "rgba(0, 191, 165, 0.4)"
+                            : "rgba(255, 140, 0, 0.35)",
                         },
                       ]}
                     >
                       <View
                         style={[
                           styles.callSummaryIconCircle,
-                          { backgroundColor: isFinalizada ? '#00BFA5' : '#FF8C00' },
+                          {
+                            backgroundColor: isFinalizada
+                              ? "#00BFA5"
+                              : "#FF8C00",
+                          },
                         ]}
                       >
                         <Ionicons
-                          name={isFinalizada ? 'videocam' : 'videocam-off'}
+                          name={isFinalizada ? "videocam" : "videocam-off"}
                           size={15}
                           color="#FFFFFF"
                         />
@@ -1015,26 +1122,36 @@ export const ActiveConversation: React.FC<Props> = ({
                         <Text
                           style={[
                             styles.callSummaryTitle,
-                            { color: isDark ? '#F1F5F9' : '#1E293B' },
+                            { color: isDark ? "#F1F5F9" : "#1E293B" },
                           ]}
                         >
-                          {isFinalizada ? 'Videollamada de Diagnóstico' : 'Videollamada'}
+                          {isFinalizada
+                            ? "Videollamada de Diagnóstico"
+                            : "Videollamada"}
                         </Text>
                         <Text style={styles.callSummarySubtitle}>
-                          {msg.text.replace('📞 Videollamada ', '')}
+                          {msg.text.replace("📞 Videollamada ", "")}
                         </Text>
-                        {isFinalizada && effectiveRole === 'PROFESIONAL' && (
+                        {isFinalizada && effectiveRole === "PROFESIONAL" && (
                           <TouchableOpacity
                             style={styles.callToActionBtn}
                             onPress={() => setMostrarModalPropuesta(true)}
                             activeOpacity={0.8}
                           >
-                            <Ionicons name="calendar" size={13} color="#FFFFFF" />
-                            <Text style={styles.callToActionText}>Coordinar Visita Técnica</Text>
+                            <Ionicons
+                              name="calendar"
+                              size={13}
+                              color="#FFFFFF"
+                            />
+                            <Text style={styles.callToActionText}>
+                              Coordinar Visita Técnica
+                            </Text>
                           </TouchableOpacity>
                         )}
                       </View>
-                      <Text style={styles.callSummaryTime}>{msg.timestamp}</Text>
+                      <Text style={styles.callSummaryTime}>
+                        {msg.timestamp}
+                      </Text>
                     </View>
                   </View>
                 );
@@ -1046,7 +1163,9 @@ export const ActiveConversation: React.FC<Props> = ({
                   key={msg.id}
                   style={[
                     styles.messageRow,
-                    isCurrentUser ? styles.messageRowRight : styles.messageRowLeft,
+                    isCurrentUser
+                      ? styles.messageRowRight
+                      : styles.messageRowLeft,
                   ]}
                 >
                   {!isCurrentUser && (
@@ -1062,29 +1181,40 @@ export const ActiveConversation: React.FC<Props> = ({
                           style={[
                             styles.propuestaCard,
                             {
-                              backgroundColor: isDark ? '#1E293B' : '#FFFFFF',
-                              borderColor: '#F59E0B',
+                              backgroundColor: isDark ? "#1E293B" : "#FFFFFF",
+                              borderColor: "#F59E0B",
                             },
                           ]}
                         >
                           <View style={styles.propuestaCardHeader}>
                             <View style={styles.propuestaIconCircle}>
-                              <Ionicons name="calendar" size={18} color="#FF8C00" />
+                              <Ionicons
+                                name="calendar"
+                                size={18}
+                                color="#FF8C00"
+                              />
                             </View>
                             <View style={{ flex: 1 }}>
-                              <Text style={[styles.propuestaTitle, { color: '#FF8C00' }]}>
+                              <Text
+                                style={[
+                                  styles.propuestaTitle,
+                                  { color: "#FF8C00" },
+                                ]}
+                              >
                                 Visita Técnica & Presupuesto
                               </Text>
                               <Text style={styles.propuestaSubtitle}>
-                                {isCurrentUser ? 'Propuesta enviada por ti' : `Propuesta de ${otherPerson.name}`}
+                                {isCurrentUser
+                                  ? "Propuesta enviada por ti"
+                                  : `Propuesta de ${otherPerson.name}`}
                               </Text>
                             </View>
                             <View
                               style={[
                                 styles.propuestaBadge,
-                                propuesta.estado === 'ACEPTADA'
+                                propuesta.estado === "ACEPTADA"
                                   ? styles.propuestaBadgeAceptada
-                                  : propuesta.estado === 'REPROGRAMAR'
+                                  : propuesta.estado === "REPROGRAMAR"
                                     ? styles.propuestaBadgeReprogramar
                                     : styles.propuestaBadgePendiente,
                               ]}
@@ -1092,55 +1222,139 @@ export const ActiveConversation: React.FC<Props> = ({
                               <Text
                                 style={[
                                   styles.propuestaBadgeText,
-                                  propuesta.estado === 'ACEPTADA'
+                                  propuesta.estado === "ACEPTADA"
                                     ? styles.propuestaBadgeTextAceptada
-                                    : propuesta.estado === 'REPROGRAMAR'
+                                    : propuesta.estado === "REPROGRAMAR"
                                       ? styles.propuestaBadgeTextReprogramar
                                       : styles.propuestaBadgeTextPendiente,
                                 ]}
                               >
-                                {propuesta.estado === 'ACEPTADA'
-                                  ? 'Confirmada'
-                                  : propuesta.estado === 'REPROGRAMAR'
-                                    ? 'Reprogramar'
-                                    : 'Pendiente'}
+                                {propuesta.estado === "ACEPTADA"
+                                  ? "Confirmada"
+                                  : propuesta.estado === "REPROGRAMAR"
+                                    ? "Reprogramar"
+                                    : "Pendiente"}
                               </Text>
                             </View>
                           </View>
 
                           <View style={styles.propuestaGrid}>
-                            <View style={[styles.propuestaGridItem, { backgroundColor: isDark ? '#111827' : '#F8FAFC' }]}>
-                              <Ionicons name="calendar-outline" size={15} color="#FF8C00" />
+                            <View
+                              style={[
+                                styles.propuestaGridItem,
+                                {
+                                  backgroundColor: isDark
+                                    ? "#111827"
+                                    : "#F8FAFC",
+                                },
+                              ]}
+                            >
+                              <Ionicons
+                                name="calendar-outline"
+                                size={15}
+                                color="#FF8C00"
+                              />
                               <View>
                                 <Text style={styles.propuestaLabel}>Fecha</Text>
-                                <Text style={[styles.propuestaVal, { color: colors.text }]}>{propuesta.fecha}</Text>
-                              </View>
-                            </View>
-
-                            <View style={[styles.propuestaGridItem, { backgroundColor: isDark ? '#111827' : '#F8FAFC' }]}>
-                              <Ionicons name="time-outline" size={15} color="#FF8C00" />
-                              <View>
-                                <Text style={styles.propuestaLabel}>Horario</Text>
-                                <Text style={[styles.propuestaVal, { color: colors.text }]}>{propuesta.hora}</Text>
-                              </View>
-                            </View>
-
-                            <View style={[styles.propuestaGridItem, { backgroundColor: isDark ? '#111827' : '#F8FAFC' }]}>
-                              <Ionicons name="cash-outline" size={15} color="#10B981" />
-                              <View>
-                                <Text style={styles.propuestaLabel}>Presupuesto Est.</Text>
-                                <Text style={[styles.propuestaVal, { color: '#10B981', fontWeight: '700' }]}>
-                                  {propuesta.presupuesto || 'A convenir'}
+                                <Text
+                                  style={[
+                                    styles.propuestaVal,
+                                    { color: colors.text },
+                                  ]}
+                                >
+                                  {propuesta.fecha}
                                 </Text>
                               </View>
                             </View>
 
-                            <View style={[styles.propuestaGridItem, { backgroundColor: isDark ? '#111827' : '#F8FAFC' }]}>
-                              <Ionicons name="construct-outline" size={15} color="#283593" />
+                            <View
+                              style={[
+                                styles.propuestaGridItem,
+                                {
+                                  backgroundColor: isDark
+                                    ? "#111827"
+                                    : "#F8FAFC",
+                                },
+                              ]}
+                            >
+                              <Ionicons
+                                name="time-outline"
+                                size={15}
+                                color="#FF8C00"
+                              />
+                              <View>
+                                <Text style={styles.propuestaLabel}>
+                                  Horario
+                                </Text>
+                                <Text
+                                  style={[
+                                    styles.propuestaVal,
+                                    { color: colors.text },
+                                  ]}
+                                >
+                                  {propuesta.hora}
+                                </Text>
+                              </View>
+                            </View>
+
+                            <View
+                              style={[
+                                styles.propuestaGridItem,
+                                {
+                                  backgroundColor: isDark
+                                    ? "#111827"
+                                    : "#F8FAFC",
+                                },
+                              ]}
+                            >
+                              <Ionicons
+                                name="cash-outline"
+                                size={15}
+                                color="#10B981"
+                              />
+                              <View>
+                                <Text style={styles.propuestaLabel}>
+                                  Presupuesto Est.
+                                </Text>
+                                <Text
+                                  style={[
+                                    styles.propuestaVal,
+                                    { color: "#10B981", fontWeight: "700" },
+                                  ]}
+                                >
+                                  {propuesta.presupuesto || "A convenir"}
+                                </Text>
+                              </View>
+                            </View>
+
+                            <View
+                              style={[
+                                styles.propuestaGridItem,
+                                {
+                                  backgroundColor: isDark
+                                    ? "#111827"
+                                    : "#F8FAFC",
+                                },
+                              ]}
+                            >
+                              <Ionicons
+                                name="construct-outline"
+                                size={15}
+                                color="#283593"
+                              />
                               <View style={{ flex: 1 }}>
-                                <Text style={styles.propuestaLabel}>Herramientas / Insumos</Text>
-                                <Text style={[styles.propuestaVal, { color: colors.text }]} numberOfLines={1}>
-                                  {propuesta.materiales || 'Herramientas estándar'}
+                                <Text style={styles.propuestaLabel}>
+                                  Herramientas / Insumos
+                                </Text>
+                                <Text
+                                  style={[
+                                    styles.propuestaVal,
+                                    { color: colors.text },
+                                  ]}
+                                  numberOfLines={1}
+                                >
+                                  {propuesta.materiales ||
+                                    "Herramientas estándar"}
                                 </Text>
                               </View>
                             </View>
@@ -1148,27 +1362,50 @@ export const ActiveConversation: React.FC<Props> = ({
 
                           {Boolean(propuesta.nota) && (
                             <View style={styles.propuestaNotaBox}>
-                              <Text style={styles.propuestaNotaTitle}>Observaciones:</Text>
-                              <Text style={[styles.propuestaNotaText, { color: colors.text }]}>{propuesta.nota}</Text>
+                              <Text style={styles.propuestaNotaTitle}>
+                                Observaciones:
+                              </Text>
+                              <Text
+                                style={[
+                                  styles.propuestaNotaText,
+                                  { color: colors.text },
+                                ]}
+                              >
+                                {propuesta.nota}
+                              </Text>
                             </View>
                           )}
 
-                          {propuesta.estado === 'PENDIENTE' ? (
+                          {propuesta.estado === "PENDIENTE" ? (
                             !isCurrentUser ? (
                               <View style={styles.propuestaActionsRow}>
                                 <TouchableOpacity
                                   style={styles.propuestaAcceptBtn}
-                                  onPress={() => handleConfirmarVisita(msg.id, propuesta)}
+                                  onPress={() =>
+                                    handleConfirmarVisita(msg.id, propuesta)
+                                  }
                                 >
-                                  <Ionicons name="checkmark-circle" size={16} color="#FFFFFF" />
-                                  <Text style={styles.propuestaAcceptBtnText}>Aceptar y Confirmar</Text>
+                                  <Ionicons
+                                    name="checkmark-circle"
+                                    size={16}
+                                    color="#FFFFFF"
+                                  />
+                                  <Text style={styles.propuestaAcceptBtnText}>
+                                    Aceptar y Confirmar
+                                  </Text>
                                 </TouchableOpacity>
 
                                 <TouchableOpacity
                                   style={styles.propuestaReprogramBtn}
-                                  onPress={() => handlePedirReprogramacion(msg.id, propuesta)}
+                                  onPress={() =>
+                                    handlePedirReprogramacion(msg.id, propuesta)
+                                  }
                                 >
-                                  <Text style={styles.propuestaReprogramBtnText}>Pedir Cambio</Text>
+                                  <Text
+                                    style={styles.propuestaReprogramBtnText}
+                                  >
+                                    Pedir Cambio
+                                  </Text>
                                 </TouchableOpacity>
                               </View>
                             ) : (
@@ -1176,20 +1413,30 @@ export const ActiveConversation: React.FC<Props> = ({
                                 Esperando respuesta de {otherPerson.name}...
                               </Text>
                             )
-                          ) : propuesta.estado === 'ACEPTADA' ? (
+                          ) : propuesta.estado === "ACEPTADA" ? (
                             <View style={styles.propuestaConfirmedContainer}>
                               <View style={styles.propuestaConfirmedBanner}>
-                                <Ionicons name="checkmark-done" size={16} color="#10B981" />
+                                <Ionicons
+                                  name="checkmark-done"
+                                  size={16}
+                                  color="#10B981"
+                                />
                                 <Text style={styles.propuestaConfirmedText}>
                                   Visita confirmada por ambas partes
                                 </Text>
                               </View>
                               <TouchableOpacity
                                 style={styles.googleCalendarBtn}
-                                onPress={() => handleAgregarGoogleCalendar(propuesta)}
+                                onPress={() =>
+                                  handleAgregarGoogleCalendar(propuesta)
+                                }
                                 activeOpacity={0.8}
                               >
-                                <Ionicons name="calendar" size={15} color="#FF8C00" />
+                                <Ionicons
+                                  name="calendar"
+                                  size={15}
+                                  color="#FF8C00"
+                                />
                                 <Text style={styles.googleCalendarBtnText}>
                                   Agregar a Google Calendar
                                 </Text>
@@ -1197,7 +1444,11 @@ export const ActiveConversation: React.FC<Props> = ({
                             </View>
                           ) : (
                             <View style={styles.propuestaReprogramBanner}>
-                              <Ionicons name="refresh" size={16} color="#3B82F6" />
+                              <Ionicons
+                                name="refresh"
+                                size={16}
+                                color="#3B82F6"
+                              />
                               <Text style={styles.propuestaReprogramText}>
                                 Reprogramación solicitada en la conversación
                               </Text>
@@ -1205,23 +1456,28 @@ export const ActiveConversation: React.FC<Props> = ({
                           )}
 
                           <View style={styles.bubbleFooter}>
-                            <Text style={[styles.timeText, { color: colors.textSecondary }]}>
+                            <Text
+                              style={[
+                                styles.timeText,
+                                { color: colors.textSecondary },
+                              ]}
+                            >
                               {msg.timestamp}
                             </Text>
                             {isCurrentUser && (
                               <Ionicons
                                 name={
-                                  msg.status === 'LEIDO' || msg.leido
-                                    ? 'checkmark-done'
-                                    : msg.status === 'ENTREGADO'
-                                      ? 'checkmark-done-outline'
-                                      : 'checkmark-outline'
+                                  msg.status === "LEIDO" || msg.leido
+                                    ? "checkmark-done"
+                                    : msg.status === "ENTREGADO"
+                                      ? "checkmark-done-outline"
+                                      : "checkmark-outline"
                                 }
                                 size={14}
                                 color={
-                                  msg.status === 'LEIDO' || msg.leido
-                                    ? '#FF8C00'
-                                    : '#94A3B8'
+                                  msg.status === "LEIDO" || msg.leido
+                                    ? "#FF8C00"
+                                    : "#94A3B8"
                                 }
                                 style={styles.tickIcon}
                               />
@@ -1237,17 +1493,17 @@ export const ActiveConversation: React.FC<Props> = ({
                         isCurrentUser
                           ? styles.bubbleUser
                           : [
-                            styles.bubbleOther,
-                            {
-                              backgroundColor: colors.backgroundElement,
-                              borderColor: isDark ? '#374151' : '#F1F5F9',
-                            },
-                          ],
+                              styles.bubbleOther,
+                              {
+                                backgroundColor: colors.backgroundElement,
+                                borderColor: isDark ? "#374151" : "#F1F5F9",
+                              },
+                            ],
                       ]}
                     >
                       {isAudioAttachment(msg.adjunto_url, msg.text) ? (
                         <VoiceNotePlayer
-                          audioUrl={msg.adjunto_url || ''}
+                          audioUrl={msg.adjunto_url || ""}
                           isCurrentUser={isCurrentUser}
                           isDark={isDark}
                         />
@@ -1258,93 +1514,112 @@ export const ActiveConversation: React.FC<Props> = ({
                             setSelectedImage(msg.adjunto_url || null);
                             setIsZoomed(false);
                           }}
-                          {...(Platform.OS === 'web'
+                          {...(Platform.OS === "web"
                             ? {
-                              onClick: (e: any) => {
-                                e?.stopPropagation?.();
-                                setSelectedImage(msg.adjunto_url || null);
-                                setIsZoomed(false);
-                              },
-                            }
+                                onClick: (e: any) => {
+                                  e?.stopPropagation?.();
+                                  setSelectedImage(msg.adjunto_url || null);
+                                  setIsZoomed(false);
+                                },
+                              }
                             : {})}
                           style={styles.attachedImageContainer}
                           accessible={true}
                           accessibilityLabel="Ver foto adjunta en pantalla completa"
                         >
                           <Image
-                            source={{ uri: msg.adjunto_url || '' }}
+                            source={{ uri: msg.adjunto_url || "" }}
                             style={styles.attachedImage}
                             resizeMode="cover"
                           />
                           <View style={styles.imageOverlayBadge}>
                             <Ionicons name="expand" size={13} color="#FFFFFF" />
-                            <Text style={styles.imageOverlayText}>Ver foto</Text>
+                            <Text style={styles.imageOverlayText}>
+                              Ver foto
+                            </Text>
                           </View>
                         </TouchableOpacity>
                       ) : null}
 
-                      {Boolean(msg.text) && !isAudioAttachment(msg.adjunto_url, msg.text) && (
-                        <View>
-                          <Text
-                            style={[
-                              styles.messageText,
-                              {
-                                color: isCurrentUser
-                                  ? '#FFFFFF'
-                                  : isDark
-                                    ? '#FDFCF4'
-                                    : '#283593',
-                              },
-                            ]}
-                          >
-                            {msg.text}
-                          </Text>
+                      {Boolean(msg.text) &&
+                        !isAudioAttachment(msg.adjunto_url, msg.text) && (
+                          <View>
+                            <Text
+                              style={[
+                                styles.messageText,
+                                {
+                                  color: isCurrentUser
+                                    ? "#FFFFFF"
+                                    : isDark
+                                      ? "#FDFCF4"
+                                      : "#283593",
+                                },
+                              ]}
+                            >
+                              {msg.text}
+                            </Text>
 
-                          {(() => {
-                            const riesgo = analizarSeguridadMensaje(msg.text);
-                            if (riesgo.esRiesgoso) {
-                              return (
-                                <View
-                                  style={[
-                                    styles.msgSecurityWarning,
-                                    isCurrentUser
-                                      ? styles.msgSecurityWarningUser
-                                      : isDark
-                                        ? styles.msgSecurityWarningDark
-                                        : styles.msgSecurityWarningLight,
-                                  ]}
-                                >
-                                  <Ionicons
-                                    name="warning-outline"
-                                    size={13}
-                                    color={isCurrentUser ? '#FFFFFF' : '#D97706'}
-                                    style={{ marginTop: 1 }}
-                                  />
-                                  <View style={{ flex: 1 }}>
-                                    <Text
-                                      style={[
-                                        styles.msgSecurityWarningTitle,
-                                        { color: isCurrentUser ? '#FFFFFF' : isDark ? '#FCD34D' : '#92400E' },
-                                      ]}
-                                    >
-                                      Aviso de seguridad:
-                                    </Text>
-                                    <Text
-                                      style={[
-                                        styles.msgSecurityWarningText,
-                                        { color: isCurrentUser ? 'rgba(255,255,255,0.9)' : isDark ? '#FDE68A' : '#78350F' },
-                                      ]}
-                                    >
-                                      {riesgo.mensaje} Recuerda mantener pagos y acuerdos en ExpertoYa para contar con la Garantía Escrow.
-                                    </Text>
+                            {(() => {
+                              const riesgo = analizarSeguridadMensaje(msg.text);
+                              if (riesgo.esRiesgoso) {
+                                return (
+                                  <View
+                                    style={[
+                                      styles.msgSecurityWarning,
+                                      isCurrentUser
+                                        ? styles.msgSecurityWarningUser
+                                        : isDark
+                                          ? styles.msgSecurityWarningDark
+                                          : styles.msgSecurityWarningLight,
+                                    ]}
+                                  >
+                                    <Ionicons
+                                      name="warning-outline"
+                                      size={13}
+                                      color={
+                                        isCurrentUser ? "#FFFFFF" : "#D97706"
+                                      }
+                                      style={{ marginTop: 1 }}
+                                    />
+                                    <View style={{ flex: 1 }}>
+                                      <Text
+                                        style={[
+                                          styles.msgSecurityWarningTitle,
+                                          {
+                                            color: isCurrentUser
+                                              ? "#FFFFFF"
+                                              : isDark
+                                                ? "#FCD34D"
+                                                : "#92400E",
+                                          },
+                                        ]}
+                                      >
+                                        Aviso de seguridad:
+                                      </Text>
+                                      <Text
+                                        style={[
+                                          styles.msgSecurityWarningText,
+                                          {
+                                            color: isCurrentUser
+                                              ? "rgba(255,255,255,0.9)"
+                                              : isDark
+                                                ? "#FDE68A"
+                                                : "#78350F",
+                                          },
+                                        ]}
+                                      >
+                                        {riesgo.mensaje} Recuerda mantener pagos
+                                        y acuerdos en ExpertoYa para contar con
+                                        la Garantía Escrow.
+                                      </Text>
+                                    </View>
                                   </View>
-                                </View>
-                              );
-                            }
-                            return null;
-                          })()}
-                        </View>
-                      )}
+                                );
+                              }
+                              return null;
+                            })()}
+                          </View>
+                        )}
 
                       <View style={styles.bubbleFooter}>
                         <Text
@@ -1352,10 +1627,10 @@ export const ActiveConversation: React.FC<Props> = ({
                             styles.timeText,
                             {
                               color: isCurrentUser
-                                ? 'rgba(255,255,255,0.85)'
+                                ? "rgba(255,255,255,0.85)"
                                 : isDark
-                                  ? '#9CA3AF'
-                                  : '#94A3B8',
+                                  ? "#9CA3AF"
+                                  : "#94A3B8",
                             },
                           ]}
                         >
@@ -1367,7 +1642,8 @@ export const ActiveConversation: React.FC<Props> = ({
                   )}
                 </View>
               );
-            }))}
+            })
+          )}
 
           {otroUsuarioEscribiendo && (
             <View style={[styles.messageRow, styles.messageRowLeft]}>
@@ -1379,7 +1655,7 @@ export const ActiveConversation: React.FC<Props> = ({
                   styles.typingBubble,
                   {
                     backgroundColor: colors.backgroundElement,
-                    borderColor: isDark ? '#374151' : '#F1F5F9',
+                    borderColor: isDark ? "#374151" : "#F1F5F9",
                   },
                 ]}
               >
@@ -1395,8 +1671,8 @@ export const ActiveConversation: React.FC<Props> = ({
           style={[
             styles.suggestionsContainer,
             {
-              backgroundColor: isDark ? '#1A2234' : '#FFF7ED',
-              borderTopColor: isDark ? '#374151' : '#FED7AA',
+              backgroundColor: isDark ? "#1A2234" : "#FFF7ED",
+              borderTopColor: isDark ? "#374151" : "#FED7AA",
             },
           ]}
         >
@@ -1429,8 +1705,8 @@ export const ActiveConversation: React.FC<Props> = ({
                 style={[
                   styles.suggestionChip,
                   {
-                    backgroundColor: isDark ? '#121826' : '#FFFFFF',
-                    borderColor: isDark ? '#374151' : '#FFD8A8',
+                    backgroundColor: isDark ? "#121826" : "#FFFFFF",
+                    borderColor: isDark ? "#374151" : "#FFD8A8",
                   },
                 ]}
                 activeOpacity={0.7}
@@ -1442,7 +1718,7 @@ export const ActiveConversation: React.FC<Props> = ({
                 <Text
                   style={[
                     styles.suggestionChipText,
-                    { color: isDark ? '#F1F5F9' : '#334155' },
+                    { color: isDark ? "#F1F5F9" : "#334155" },
                   ]}
                 >
                   {sug}
@@ -1453,31 +1729,50 @@ export const ActiveConversation: React.FC<Props> = ({
         </View>
       )}
 
-      {!estaBloqueado && Boolean(inputText.trim()) && (() => {
-        const riesgo = analizarSeguridadMensaje(inputText);
-        if (!riesgo.esRiesgoso) return null;
-        return (
-          <View
-            style={[
-              styles.liveSecurityAlert,
-              {
-                backgroundColor: isDark ? 'rgba(120, 53, 15, 0.3)' : '#FFFBEB',
-                borderTopColor: isDark ? '#78350F' : '#FDE68A',
-              },
-            ]}
-          >
-            <Ionicons name="warning-outline" size={17} color="#D97706" style={{ marginTop: 1 }} />
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.liveSecurityAlertTitle, { color: isDark ? '#FCD34D' : '#92400E' }]}>
-                ⚠️ {riesgo.titulo}
-              </Text>
-              <Text style={[styles.liveSecurityAlertText, { color: isDark ? '#FDE68A' : '#78350F' }]}>
-                {riesgo.mensaje} {riesgo.consejo}
-              </Text>
+      {!estaBloqueado &&
+        Boolean(inputText.trim()) &&
+        (() => {
+          const riesgo = analizarSeguridadMensaje(inputText);
+          if (!riesgo.esRiesgoso) return null;
+          return (
+            <View
+              style={[
+                styles.liveSecurityAlert,
+                {
+                  backgroundColor: isDark
+                    ? "rgba(120, 53, 15, 0.3)"
+                    : "#FFFBEB",
+                  borderTopColor: isDark ? "#78350F" : "#FDE68A",
+                },
+              ]}
+            >
+              <Ionicons
+                name="warning-outline"
+                size={17}
+                color="#D97706"
+                style={{ marginTop: 1 }}
+              />
+              <View style={{ flex: 1 }}>
+                <Text
+                  style={[
+                    styles.liveSecurityAlertTitle,
+                    { color: isDark ? "#FCD34D" : "#92400E" },
+                  ]}
+                >
+                  ⚠️ {riesgo.titulo}
+                </Text>
+                <Text
+                  style={[
+                    styles.liveSecurityAlertText,
+                    { color: isDark ? "#FDE68A" : "#78350F" },
+                  ]}
+                >
+                  {riesgo.mensaje} {riesgo.consejo}
+                </Text>
+              </View>
             </View>
-          </View>
-        );
-      })()}
+          );
+        })()}
 
       <View
         style={[
@@ -1485,10 +1780,10 @@ export const ActiveConversation: React.FC<Props> = ({
           {
             backgroundColor: estaBloqueado
               ? isDark
-                ? '#1A202C'
-                : '#F1F5F9'
+                ? "#1A202C"
+                : "#F1F5F9"
               : colors.backgroundElement,
-            borderTopColor: isDark ? '#374151' : '#F1F5F9',
+            borderTopColor: isDark ? "#374151" : "#F1F5F9",
           },
         ]}
       >
@@ -1499,11 +1794,11 @@ export const ActiveConversation: React.FC<Props> = ({
               <Text
                 style={[
                   styles.recordingTimerText,
-                  { color: isDark ? '#FFFFFF' : '#1E293B' },
+                  { color: isDark ? "#FFFFFF" : "#1E293B" },
                 ]}
               >
                 Grabando {Math.floor(segundosGrabacion / 60)}:
-                {String(segundosGrabacion % 60).padStart(2, '0')}
+                {String(segundosGrabacion % 60).padStart(2, "0")}
               </Text>
             </View>
             <View style={styles.recordingActions}>
@@ -1543,11 +1838,7 @@ export const ActiveConversation: React.FC<Props> = ({
                   name="camera-outline"
                   size={24}
                   color={
-                    estaBloqueado
-                      ? '#94A3B8'
-                      : isDark
-                        ? '#9CA3AF'
-                        : '#8A92A6'
+                    estaBloqueado ? "#94A3B8" : isDark ? "#9CA3AF" : "#8A92A6"
                   }
                 />
               )}
@@ -1578,23 +1869,23 @@ export const ActiveConversation: React.FC<Props> = ({
               onBlur={() => notificarDetuvoEscribiendo()}
               placeholder={
                 estaBloqueado
-                  ? 'Chat deshabilitado por estado finalizado'
-                  : 'Escribe un mensaje...'
+                  ? "Chat deshabilitado por estado finalizado"
+                  : "Escribe un mensaje..."
               }
-              placeholderTextColor={isDark ? '#6B7280' : '#94A3B8'}
+              placeholderTextColor={isDark ? "#6B7280" : "#94A3B8"}
               editable={!estaBloqueado}
               style={[
                 styles.input,
                 {
                   backgroundColor: estaBloqueado
                     ? isDark
-                      ? '#111827'
-                      : '#E2E8F0'
+                      ? "#111827"
+                      : "#E2E8F0"
                     : isDark
-                      ? '#121826'
-                      : '#F8FAFC',
-                  color: estaBloqueado ? '#94A3B8' : colors.text,
-                  borderColor: isDark ? '#374151' : '#E2E8F0',
+                      ? "#121826"
+                      : "#F8FAFC",
+                  color: estaBloqueado ? "#94A3B8" : colors.text,
+                  borderColor: isDark ? "#374151" : "#E2E8F0",
                   fontSize: scaleFont(15),
                 },
               ]}
@@ -1602,12 +1893,13 @@ export const ActiveConversation: React.FC<Props> = ({
               onSubmitEditing={handleSend}
             />
 
-
-
             <TouchableOpacity
               style={[
                 styles.actionButton,
-                estaBloqueado && { backgroundColor: '#CBD5E1', shadowOpacity: 0 },
+                estaBloqueado && {
+                  backgroundColor: "#CBD5E1",
+                  shadowOpacity: 0,
+                },
               ]}
               onPress={() => {
                 if (estaBloqueado) return;
@@ -1621,11 +1913,11 @@ export const ActiveConversation: React.FC<Props> = ({
               activeOpacity={0.8}
               accessible={true}
               accessibilityLabel={
-                inputText.trim() ? 'Enviar mensaje' : 'Grabar mensaje de voz'
+                inputText.trim() ? "Enviar mensaje" : "Grabar mensaje de voz"
               }
             >
               <Ionicons
-                name={inputText.trim() ? 'send' : 'mic'}
+                name={inputText.trim() ? "send" : "mic"}
                 size={20}
                 color="#FFFFFF"
               />
@@ -1635,43 +1927,43 @@ export const ActiveConversation: React.FC<Props> = ({
       </View>
 
       {Boolean(selectedImage) &&
-        (Platform.OS === 'web' ? (
+        (Platform.OS === "web" ? (
           renderPortal(
             <div
               id="image-lightbox-modal"
               style={{
-                position: 'fixed',
+                position: "fixed",
                 top: 0,
                 left: 0,
                 right: 0,
                 bottom: 0,
-                width: '100vw',
-                height: '100vh',
-                backgroundColor: 'rgba(0, 0, 0, 0.95)',
-                backdropFilter: 'blur(8px)',
-                WebkitBackdropFilter: 'blur(8px)',
+                width: "100vw",
+                height: "100vh",
+                backgroundColor: "rgba(0, 0, 0, 0.95)",
+                backdropFilter: "blur(8px)",
+                WebkitBackdropFilter: "blur(8px)",
                 zIndex: 99999999,
-                display: 'flex',
-                flexDirection: 'column',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                padding: '16px',
-                boxSizing: 'border-box',
+                display: "flex",
+                flexDirection: "column",
+                justifyContent: "space-between",
+                alignItems: "center",
+                padding: "16px",
+                boxSizing: "border-box",
               }}
               onClick={() => setSelectedImage(null)}
             >
               <div
                 style={{
-                  width: '100%',
-                  maxWidth: '520px',
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  padding: '10px 16px',
-                  backgroundColor: 'rgba(255, 255, 255, 0.15)',
-                  borderRadius: '30px',
-                  border: '1px solid rgba(255, 255, 255, 0.25)',
-                  boxShadow: '0 4px 20px rgba(0, 0, 0, 0.4)',
+                  width: "100%",
+                  maxWidth: "520px",
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  padding: "10px 16px",
+                  backgroundColor: "rgba(255, 255, 255, 0.15)",
+                  borderRadius: "30px",
+                  border: "1px solid rgba(255, 255, 255, 0.25)",
+                  boxShadow: "0 4px 20px rgba(0, 0, 0, 0.4)",
                 }}
                 onClick={(e) => e.stopPropagation()}
               >
@@ -1679,32 +1971,32 @@ export const ActiveConversation: React.FC<Props> = ({
                   type="button"
                   onClick={() => setIsZoomed((prev) => !prev)}
                   style={{
-                    backgroundColor: 'rgba(255, 255, 255, 0.2)',
-                    color: '#FFFFFF',
-                    border: 'none',
-                    borderRadius: '20px',
-                    padding: '8px 16px',
-                    cursor: 'pointer',
-                    fontSize: '13px',
+                    backgroundColor: "rgba(255, 255, 255, 0.2)",
+                    color: "#FFFFFF",
+                    border: "none",
+                    borderRadius: "20px",
+                    padding: "8px 16px",
+                    cursor: "pointer",
+                    fontSize: "13px",
                     fontWeight: 600,
                   }}
                 >
-                  {isZoomed ? '🔍 Ajustar' : '🔍 Zoom 2x'}
+                  {isZoomed ? "🔍 Ajustar" : "🔍 Zoom 2x"}
                 </button>
 
                 <button
                   type="button"
                   onClick={() => setSelectedImage(null)}
                   style={{
-                    backgroundColor: '#EF4444',
-                    color: '#FFFFFF',
-                    border: 'none',
-                    borderRadius: '20px',
-                    padding: '8px 20px',
-                    cursor: 'pointer',
-                    fontSize: '14px',
+                    backgroundColor: "#EF4444",
+                    color: "#FFFFFF",
+                    border: "none",
+                    borderRadius: "20px",
+                    padding: "8px 20px",
+                    cursor: "pointer",
+                    fontSize: "14px",
                     fontWeight: 700,
-                    boxShadow: '0 2px 8px rgba(239, 68, 68, 0.5)',
+                    boxShadow: "0 2px 8px rgba(239, 68, 68, 0.5)",
                   }}
                 >
                   ✕ Cerrar
@@ -1714,14 +2006,14 @@ export const ActiveConversation: React.FC<Props> = ({
               <div
                 style={{
                   flex: 1,
-                  width: '100%',
-                  display: 'flex',
-                  justifyContent: 'center',
-                  alignItems: 'center',
-                  overflow: 'auto',
-                  cursor: isZoomed ? 'zoom-out' : 'zoom-in',
-                  padding: '16px',
-                  boxSizing: 'border-box',
+                  width: "100%",
+                  display: "flex",
+                  justifyContent: "center",
+                  alignItems: "center",
+                  overflow: "auto",
+                  cursor: isZoomed ? "zoom-out" : "zoom-in",
+                  padding: "16px",
+                  boxSizing: "border-box",
                 }}
                 onClick={() => setIsZoomed((prev) => !prev)}
               >
@@ -1729,20 +2021,20 @@ export const ActiveConversation: React.FC<Props> = ({
                   src={selectedImage!}
                   alt="Adjunto en pantalla completa"
                   style={{
-                    maxHeight: isZoomed ? 'none' : '75vh',
-                    maxWidth: isZoomed ? 'none' : '92vw',
-                    width: isZoomed ? '135vw' : 'auto',
-                    objectFit: 'contain',
-                    borderRadius: '12px',
-                    boxShadow: '0 20px 45px rgba(0,0,0,0.7)',
-                    transition: 'all 0.2s ease',
+                    maxHeight: isZoomed ? "none" : "75vh",
+                    maxWidth: isZoomed ? "none" : "92vw",
+                    width: isZoomed ? "135vw" : "auto",
+                    objectFit: "contain",
+                    borderRadius: "12px",
+                    boxShadow: "0 20px 45px rgba(0,0,0,0.7)",
+                    transition: "all 0.2s ease",
                   }}
                 />
               </div>
 
               <div
                 style={{
-                  padding: '8px',
+                  padding: "8px",
                 }}
                 onClick={(e) => e.stopPropagation()}
               >
@@ -1750,20 +2042,20 @@ export const ActiveConversation: React.FC<Props> = ({
                   type="button"
                   onClick={() => setSelectedImage(null)}
                   style={{
-                    backgroundColor: 'rgba(255, 255, 255, 0.15)',
-                    color: '#FFFFFF',
-                    border: '1px solid rgba(255, 255, 255, 0.3)',
-                    borderRadius: '20px',
-                    padding: '8px 22px',
-                    cursor: 'pointer',
-                    fontSize: '13px',
+                    backgroundColor: "rgba(255, 255, 255, 0.15)",
+                    color: "#FFFFFF",
+                    border: "1px solid rgba(255, 255, 255, 0.3)",
+                    borderRadius: "20px",
+                    padding: "8px 22px",
+                    cursor: "pointer",
+                    fontSize: "13px",
                     fontWeight: 600,
                   }}
                 >
                   ✕ Toca aquí para cerrar
                 </button>
               </div>
-            </div>
+            </div>,
           )
         ) : (
           <Modal
@@ -1781,12 +2073,12 @@ export const ActiveConversation: React.FC<Props> = ({
                   activeOpacity={0.8}
                 >
                   <Ionicons
-                    name={isZoomed ? 'contract-outline' : 'scan-outline'}
+                    name={isZoomed ? "contract-outline" : "scan-outline"}
                     size={18}
                     color="#FFFFFF"
                   />
                   <Text style={styles.lightboxButtonText}>
-                    {isZoomed ? 'Ajustar' : 'Zoom 2x'}
+                    {isZoomed ? "Ajustar" : "Zoom 2x"}
                   </Text>
                 </TouchableOpacity>
 
@@ -1796,7 +2088,9 @@ export const ActiveConversation: React.FC<Props> = ({
                   activeOpacity={0.8}
                 >
                   <Ionicons name="close" size={20} color="#FFFFFF" />
-                  <Text style={[styles.lightboxButtonText, { fontWeight: '700' }]}>
+                  <Text
+                    style={[styles.lightboxButtonText, { fontWeight: "700" }]}
+                  >
                     Cerrar
                   </Text>
                 </TouchableOpacity>
@@ -1832,7 +2126,9 @@ export const ActiveConversation: React.FC<Props> = ({
                   activeOpacity={0.8}
                 >
                   <Ionicons name="close-circle" size={16} color="#FFFFFF" />
-                  <Text style={styles.lightboxFooterText}>Toca aquí para cerrar</Text>
+                  <Text style={styles.lightboxFooterText}>
+                    Toca aquí para cerrar
+                  </Text>
                 </TouchableOpacity>
               </View>
             </View>
@@ -1846,20 +2142,24 @@ export const ActiveConversation: React.FC<Props> = ({
         onRequestClose={() => setMostrarModalPropuesta(false)}
       >
         <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
           style={styles.modalOverlay}
         >
           <View
             style={[
               styles.modalContainer,
-              { backgroundColor: isDark ? '#1E293B' : '#FFFFFF' },
+              { backgroundColor: isDark ? "#1E293B" : "#FFFFFF" },
             ]}
           >
             <View style={styles.modalHeader}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <View
+                style={{ flexDirection: "row", alignItems: "center", gap: 8 }}
+              >
                 <Ionicons name="calendar" size={20} color="#FF8C00" />
                 <View>
-                  <Text style={[styles.modalHeaderTitle, { color: colors.text }]}>
+                  <Text
+                    style={[styles.modalHeaderTitle, { color: colors.text }]}
+                  >
                     Coordinar Visita Técnica
                   </Text>
                   <Text style={styles.modalHeaderSubtitle}>
@@ -1887,8 +2187,8 @@ export const ActiveConversation: React.FC<Props> = ({
                   styles.modalInput,
                   {
                     color: colors.text,
-                    borderColor: isDark ? '#475569' : '#CBD5E1',
-                    backgroundColor: isDark ? '#111827' : '#F8FAFC',
+                    borderColor: isDark ? "#475569" : "#CBD5E1",
+                    backgroundColor: isDark ? "#111827" : "#F8FAFC",
                   },
                 ]}
               />
@@ -1907,8 +2207,8 @@ export const ActiveConversation: React.FC<Props> = ({
                   styles.modalInput,
                   {
                     color: colors.text,
-                    borderColor: isDark ? '#475569' : '#CBD5E1',
-                    backgroundColor: isDark ? '#111827' : '#F8FAFC',
+                    borderColor: isDark ? "#475569" : "#CBD5E1",
+                    backgroundColor: isDark ? "#111827" : "#F8FAFC",
                   },
                 ]}
               />
@@ -1927,8 +2227,8 @@ export const ActiveConversation: React.FC<Props> = ({
                   styles.modalInput,
                   {
                     color: colors.text,
-                    borderColor: isDark ? '#475569' : '#CBD5E1',
-                    backgroundColor: isDark ? '#111827' : '#F8FAFC',
+                    borderColor: isDark ? "#475569" : "#CBD5E1",
+                    backgroundColor: isDark ? "#111827" : "#F8FAFC",
                   },
                 ]}
               />
@@ -1947,8 +2247,8 @@ export const ActiveConversation: React.FC<Props> = ({
                   styles.modalInput,
                   {
                     color: colors.text,
-                    borderColor: isDark ? '#475569' : '#CBD5E1',
-                    backgroundColor: isDark ? '#111827' : '#F8FAFC',
+                    borderColor: isDark ? "#475569" : "#CBD5E1",
+                    backgroundColor: isDark ? "#111827" : "#F8FAFC",
                   },
                 ]}
               />
@@ -1969,8 +2269,8 @@ export const ActiveConversation: React.FC<Props> = ({
                   styles.modalInput,
                   {
                     color: colors.text,
-                    borderColor: isDark ? '#475569' : '#CBD5E1',
-                    backgroundColor: isDark ? '#111827' : '#F8FAFC',
+                    borderColor: isDark ? "#475569" : "#CBD5E1",
+                    backgroundColor: isDark ? "#111827" : "#F8FAFC",
                     height: 55,
                   },
                 ]}
@@ -2003,11 +2303,23 @@ export const ActiveConversation: React.FC<Props> = ({
         onRequestClose={() => setMostrarModalSeguridad(false)}
       >
         <View style={styles.securityModalOverlay}>
-          <View style={[styles.securityModalContainer, { backgroundColor: isDark ? '#1E293B' : '#FFFFFF' }]}>
+          <View
+            style={[
+              styles.securityModalContainer,
+              { backgroundColor: isDark ? "#1E293B" : "#FFFFFF" },
+            ]}
+          >
             <View style={styles.securityModalHeader}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              <View
+                style={{ flexDirection: "row", alignItems: "center", gap: 6 }}
+              >
                 <Ionicons name="shield-checkmark" size={20} color="#10B981" />
-                <Text style={[styles.securityModalTitle, { color: isDark ? '#FFFFFF' : '#0F172A' }]}>
+                <Text
+                  style={[
+                    styles.securityModalTitle,
+                    { color: isDark ? "#FFFFFF" : "#0F172A" },
+                  ]}
+                >
                   Garantía y Seguridad
                 </Text>
               </View>
@@ -2015,43 +2327,119 @@ export const ActiveConversation: React.FC<Props> = ({
                 onPress={() => setMostrarModalSeguridad(false)}
                 hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
               >
-                <Ionicons name="close" size={20} color={isDark ? '#9CA3AF' : '#64748B'} />
+                <Ionicons
+                  name="close"
+                  size={20}
+                  color={isDark ? "#9CA3AF" : "#64748B"}
+                />
               </TouchableOpacity>
             </View>
 
             <ScrollView style={{ maxHeight: 380, marginTop: 12 }}>
-              <View style={[styles.securityCard, { backgroundColor: isDark ? 'rgba(16, 185, 129, 0.1)' : '#F0FDF4', borderColor: isDark ? 'rgba(16, 185, 129, 0.25)' : '#BBF7D0' }]}>
+              <View
+                style={[
+                  styles.securityCard,
+                  {
+                    backgroundColor: isDark
+                      ? "rgba(16, 185, 129, 0.1)"
+                      : "#F0FDF4",
+                    borderColor: isDark
+                      ? "rgba(16, 185, 129, 0.25)"
+                      : "#BBF7D0",
+                  },
+                ]}
+              >
                 <Text style={styles.securityCardIcon}>🛡️</Text>
                 <View style={{ flex: 1 }}>
-                  <Text style={[styles.securityCardTitle, { color: isDark ? '#6EE7B7' : '#065F46' }]}>
+                  <Text
+                    style={[
+                      styles.securityCardTitle,
+                      { color: isDark ? "#6EE7B7" : "#065F46" },
+                    ]}
+                  >
                     1. Pago Protegido (Escrow)
                   </Text>
-                  <Text style={[styles.securityCardDesc, { color: isDark ? '#D1D5DB' : '#374151' }]}>
-                    Tu dinero queda resguardado de forma segura en la plataforma y solo se libera al profesional cuando confirmás que el trabajo fue completado a tu satisfacción.
+                  <Text
+                    style={[
+                      styles.securityCardDesc,
+                      { color: isDark ? "#D1D5DB" : "#374151" },
+                    ]}
+                  >
+                    Tu dinero queda resguardado de forma segura en la plataforma
+                    y solo se libera al profesional cuando confirmás que el
+                    trabajo fue completado a tu satisfacción.
                   </Text>
                 </View>
               </View>
 
-              <View style={[styles.securityCard, { backgroundColor: isDark ? 'rgba(217, 119, 6, 0.1)' : '#FFFBEB', borderColor: isDark ? 'rgba(217, 119, 6, 0.25)' : '#FDE68A', marginTop: 10 }]}>
+              <View
+                style={[
+                  styles.securityCard,
+                  {
+                    backgroundColor: isDark
+                      ? "rgba(217, 119, 6, 0.1)"
+                      : "#FFFBEB",
+                    borderColor: isDark ? "rgba(217, 119, 6, 0.25)" : "#FDE68A",
+                    marginTop: 10,
+                  },
+                ]}
+              >
                 <Text style={styles.securityCardIcon}>🚫</Text>
                 <View style={{ flex: 1 }}>
-                  <Text style={[styles.securityCardTitle, { color: isDark ? '#FCD34D' : '#92400E' }]}>
+                  <Text
+                    style={[
+                      styles.securityCardTitle,
+                      { color: isDark ? "#FCD34D" : "#92400E" },
+                    ]}
+                  >
                     2. Nunca abones por fuera
                   </Text>
-                  <Text style={[styles.securityCardDesc, { color: isDark ? '#D1D5DB' : '#374151' }]}>
-                    No realices transferencias directas a CBU/alias personales ni entregues pagos en efectivo fuera de la app. Hacerlo anula la garantía y el reembolso.
+                  <Text
+                    style={[
+                      styles.securityCardDesc,
+                      { color: isDark ? "#D1D5DB" : "#374151" },
+                    ]}
+                  >
+                    No realices transferencias directas a CBU/alias personales
+                    ni entregues pagos en efectivo fuera de la app. Hacerlo
+                    anula la garantía y el reembolso.
                   </Text>
                 </View>
               </View>
 
-              <View style={[styles.securityCard, { backgroundColor: isDark ? 'rgba(59, 130, 246, 0.1)' : '#EFF6FF', borderColor: isDark ? 'rgba(59, 130, 246, 0.25)' : '#BFDBFE', marginTop: 10 }]}>
+              <View
+                style={[
+                  styles.securityCard,
+                  {
+                    backgroundColor: isDark
+                      ? "rgba(59, 130, 246, 0.1)"
+                      : "#EFF6FF",
+                    borderColor: isDark
+                      ? "rgba(59, 130, 246, 0.25)"
+                      : "#BFDBFE",
+                    marginTop: 10,
+                  },
+                ]}
+              >
                 <Text style={styles.securityCardIcon}>⚖️</Text>
                 <View style={{ flex: 1 }}>
-                  <Text style={[styles.securityCardTitle, { color: isDark ? '#93C5FD' : '#1E40AF' }]}>
+                  <Text
+                    style={[
+                      styles.securityCardTitle,
+                      { color: isDark ? "#93C5FD" : "#1E40AF" },
+                    ]}
+                  >
                     3. Mediación y Soporte 24/7
                   </Text>
-                  <Text style={[styles.securityCardDesc, { color: isDark ? '#D1D5DB' : '#374151' }]}>
-                    Todos los mensajes, fotos y notas de voz registrados en este chat constituyen respaldo oficial para que nuestro equipo de mediación intervenga ante cualquier disconformidad.
+                  <Text
+                    style={[
+                      styles.securityCardDesc,
+                      { color: isDark ? "#D1D5DB" : "#374151" },
+                    ]}
+                  >
+                    Todos los mensajes, fotos y notas de voz registrados en este
+                    chat constituyen respaldo oficial para que nuestro equipo de
+                    mediación intervenga ante cualquier disconformidad.
                   </Text>
                 </View>
               </View>
@@ -2062,7 +2450,9 @@ export const ActiveConversation: React.FC<Props> = ({
               onPress={() => setMostrarModalSeguridad(false)}
               activeOpacity={0.8}
             >
-              <Text style={styles.securityModalCloseBtnText}>Entendido, mantener chat protegido</Text>
+              <Text style={styles.securityModalCloseBtnText}>
+                Entendido, mantener chat protegido
+              </Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -2098,14 +2488,14 @@ export const ActiveConversation: React.FC<Props> = ({
           <View
             style={[
               styles.actionSheetContainer,
-              { backgroundColor: isDark ? '#1F2937' : '#FFFFFF' },
+              { backgroundColor: isDark ? "#1F2937" : "#FFFFFF" },
             ]}
           >
             <View style={styles.actionSheetHandle} />
             <Text
               style={[
                 styles.actionSheetTitle,
-                { color: isDark ? '#FDFCF4' : '#1E293B' },
+                { color: isDark ? "#FDFCF4" : "#1E293B" },
               ]}
             >
               Seguridad y Auditoría
@@ -2121,7 +2511,7 @@ export const ActiveConversation: React.FC<Props> = ({
               <View
                 style={[
                   styles.actionSheetIconCircle,
-                  { backgroundColor: 'rgba(245, 158, 11, 0.15)' },
+                  { backgroundColor: "rgba(245, 158, 11, 0.15)" },
                 ]}
               >
                 <Ionicons name="shield-checkmark" size={18} color="#D97706" />
@@ -2130,7 +2520,7 @@ export const ActiveConversation: React.FC<Props> = ({
                 <Text
                   style={[
                     styles.actionSheetOptionText,
-                    { color: isDark ? '#FDFCF4' : '#1E293B' },
+                    { color: isDark ? "#FDFCF4" : "#1E293B" },
                   ]}
                 >
                   Denunciar usuario
@@ -2152,13 +2542,15 @@ export const ActiveConversation: React.FC<Props> = ({
                 <View
                   style={[
                     styles.actionSheetIconCircle,
-                    { backgroundColor: 'rgba(239, 68, 68, 0.15)' },
+                    { backgroundColor: "rgba(239, 68, 68, 0.15)" },
                   ]}
                 >
                   <Ionicons name="ban" size={18} color="#EF4444" />
                 </View>
                 <View style={{ flex: 1 }}>
-                  <Text style={[styles.actionSheetOptionText, { color: '#EF4444' }]}>
+                  <Text
+                    style={[styles.actionSheetOptionText, { color: "#EF4444" }]}
+                  >
                     Bloquear a este usuario
                   </Text>
                   <Text style={styles.actionSheetOptionSub}>
@@ -2171,14 +2563,14 @@ export const ActiveConversation: React.FC<Props> = ({
             <TouchableOpacity
               style={[
                 styles.actionSheetCancelBtn,
-                { backgroundColor: isDark ? '#111827' : '#F1F5F9' },
+                { backgroundColor: isDark ? "#111827" : "#F1F5F9" },
               ]}
               onPress={() => setMostrarMenuOpciones(false)}
             >
               <Text
                 style={[
                   styles.actionSheetCancelText,
-                  { color: isDark ? '#D1D5DB' : '#64748B' },
+                  { color: isDark ? "#D1D5DB" : "#64748B" },
                 ]}
               >
                 Cancelar
@@ -2196,17 +2588,19 @@ export const ActiveConversation: React.FC<Props> = ({
         onRequestClose={() => setMostrarModalBloqueo(false)}
       >
         <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
           style={styles.modalBackdrop}
         >
           <View
             style={[
               styles.securityModalCard,
-              { backgroundColor: isDark ? '#121826' : '#FFFFFF' },
+              { backgroundColor: isDark ? "#121826" : "#FFFFFF" },
             ]}
           >
             <View style={styles.securityModalCardHeader}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <View
+                style={{ flexDirection: "row", alignItems: "center", gap: 8 }}
+              >
                 <View style={styles.iconCircleDanger}>
                   <Ionicons name="ban" size={18} color="#EF4444" />
                 </View>
@@ -2214,7 +2608,7 @@ export const ActiveConversation: React.FC<Props> = ({
                   <Text
                     style={[
                       styles.securityModalCardTitle,
-                      { color: isDark ? '#FDFCF4' : '#1E293B' },
+                      { color: isDark ? "#FDFCF4" : "#1E293B" },
                     ]}
                   >
                     Bloquear Usuario
@@ -2231,27 +2625,30 @@ export const ActiveConversation: React.FC<Props> = ({
                 <Ionicons
                   name="close"
                   size={22}
-                  color={isDark ? '#9CA3AF' : '#64748B'}
+                  color={isDark ? "#9CA3AF" : "#64748B"}
                 />
               </TouchableOpacity>
             </View>
 
-            <ScrollView showsVerticalScrollIndicator={false} style={{ maxHeight: 420 }}>
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              style={{ maxHeight: 420 }}
+            >
               <Text
                 style={[
                   styles.modalSectionLabel,
-                  { color: isDark ? '#E5E7EB' : '#374151' },
+                  { color: isDark ? "#E5E7EB" : "#374151" },
                 ]}
               >
                 Motivo del bloqueo (obligatorio):
               </Text>
 
               {[
-                'Trato inadecuado o irrespetuoso',
-                'Insistencia de contacto o cobro por fuera',
-                'Spam o mensajes no deseados',
-                'Desacuerdo grave o incumplimiento',
-                'Otro motivo',
+                "Trato inadecuado o irrespetuoso",
+                "Insistencia de contacto o cobro por fuera",
+                "Spam o mensajes no deseados",
+                "Desacuerdo grave o incumplimiento",
+                "Otro motivo",
               ].map((m) => (
                 <TouchableOpacity
                   key={m}
@@ -2261,21 +2658,29 @@ export const ActiveConversation: React.FC<Props> = ({
                       backgroundColor:
                         motivoBloqueo === m
                           ? isDark
-                            ? 'rgba(239, 68, 68, 0.15)'
-                            : '#FEE2E2'
+                            ? "rgba(239, 68, 68, 0.15)"
+                            : "#FEE2E2"
                           : isDark
-                            ? '#1F2937'
-                            : '#F8FAFC',
+                            ? "#1F2937"
+                            : "#F8FAFC",
                       borderColor:
-                        motivoBloqueo === m ? '#EF4444' : isDark ? '#374151' : '#E2E8F0',
+                        motivoBloqueo === m
+                          ? "#EF4444"
+                          : isDark
+                            ? "#374151"
+                            : "#E2E8F0",
                     },
                   ]}
                   onPress={() => setMotivoBloqueo(m)}
                 >
                   <Ionicons
-                    name={motivoBloqueo === m ? 'radio-button-on' : 'radio-button-off'}
+                    name={
+                      motivoBloqueo === m
+                        ? "radio-button-on"
+                        : "radio-button-off"
+                    }
                     size={16}
-                    color={motivoBloqueo === m ? '#EF4444' : '#94A3B8'}
+                    color={motivoBloqueo === m ? "#EF4444" : "#94A3B8"}
                   />
                   <Text
                     style={[
@@ -2283,11 +2688,11 @@ export const ActiveConversation: React.FC<Props> = ({
                       {
                         color:
                           motivoBloqueo === m
-                            ? '#EF4444'
+                            ? "#EF4444"
                             : isDark
-                              ? '#D1D5DB'
-                              : '#475569',
-                        fontWeight: motivoBloqueo === m ? '700' : '500',
+                              ? "#D1D5DB"
+                              : "#475569",
+                        fontWeight: motivoBloqueo === m ? "700" : "500",
                       },
                     ]}
                   >
@@ -2299,7 +2704,7 @@ export const ActiveConversation: React.FC<Props> = ({
               <Text
                 style={[
                   styles.modalSectionLabel,
-                  { color: isDark ? '#E5E7EB' : '#374151', marginTop: 12 },
+                  { color: isDark ? "#E5E7EB" : "#374151", marginTop: 12 },
                 ]}
               >
                 Aclaración adicional (opcional):
@@ -2314,9 +2719,9 @@ export const ActiveConversation: React.FC<Props> = ({
                 style={[
                   styles.modalTextarea,
                   {
-                    backgroundColor: isDark ? '#1F2937' : '#F8FAFC',
-                    borderColor: isDark ? '#374151' : '#E2E8F0',
-                    color: isDark ? '#FDFCF4' : '#1E293B',
+                    backgroundColor: isDark ? "#1F2937" : "#F8FAFC",
+                    borderColor: isDark ? "#374151" : "#E2E8F0",
+                    color: isDark ? "#FDFCF4" : "#1E293B",
                   },
                 ]}
               />
@@ -2324,7 +2729,8 @@ export const ActiveConversation: React.FC<Props> = ({
               <View style={styles.warningAlertBox}>
                 <Ionicons name="alert-circle" size={18} color="#D97706" />
                 <Text style={styles.warningAlertText}>
-                  Al confirmar, se cerrará de inmediato cualquier videollamada activa y no podrán volver a intercambiar mensajes.
+                  Al confirmar, se cerrará de inmediato cualquier videollamada
+                  activa y no podrán volver a intercambiar mensajes.
                 </Text>
               </View>
             </ScrollView>
@@ -2333,7 +2739,7 @@ export const ActiveConversation: React.FC<Props> = ({
               <TouchableOpacity
                 style={[
                   styles.modalSecondaryBtn,
-                  { borderColor: isDark ? '#374151' : '#CBD5E1' },
+                  { borderColor: isDark ? "#374151" : "#CBD5E1" },
                 ]}
                 onPress={() => setMostrarModalBloqueo(false)}
                 disabled={bloqueando}
@@ -2341,7 +2747,7 @@ export const ActiveConversation: React.FC<Props> = ({
                 <Text
                   style={[
                     styles.modalSecondaryBtnText,
-                    { color: isDark ? '#D1D5DB' : '#64748B' },
+                    { color: isDark ? "#D1D5DB" : "#64748B" },
                   ]}
                 >
                   Cancelar
@@ -2359,7 +2765,7 @@ export const ActiveConversation: React.FC<Props> = ({
                   <Ionicons name="ban" size={16} color="#FFFFFF" />
                 )}
                 <Text style={styles.modalDangerBtnText}>
-                  {bloqueando ? 'Bloqueando...' : 'Confirmar Bloqueo'}
+                  {bloqueando ? "Bloqueando..." : "Confirmar Bloqueo"}
                 </Text>
               </TouchableOpacity>
             </View>
@@ -2375,21 +2781,23 @@ export const ActiveConversation: React.FC<Props> = ({
         onRequestClose={() => setMostrarModalDenuncia(false)}
       >
         <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
           style={styles.modalBackdrop}
         >
           <View
             style={[
               styles.securityModalCard,
-              { backgroundColor: isDark ? '#121826' : '#FFFFFF' },
+              { backgroundColor: isDark ? "#121826" : "#FFFFFF" },
             ]}
           >
             <View style={styles.securityModalCardHeader}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <View
+                style={{ flexDirection: "row", alignItems: "center", gap: 8 }}
+              >
                 <View
                   style={[
                     styles.iconCircleDanger,
-                    { backgroundColor: 'rgba(245, 158, 11, 0.15)' },
+                    { backgroundColor: "rgba(245, 158, 11, 0.15)" },
                   ]}
                 >
                   <Ionicons name="shield-checkmark" size={18} color="#D97706" />
@@ -2398,7 +2806,7 @@ export const ActiveConversation: React.FC<Props> = ({
                   <Text
                     style={[
                       styles.securityModalCardTitle,
-                      { color: isDark ? '#FDFCF4' : '#1E293B' },
+                      { color: isDark ? "#FDFCF4" : "#1E293B" },
                     ]}
                   >
                     Denunciar Usuario
@@ -2415,16 +2823,19 @@ export const ActiveConversation: React.FC<Props> = ({
                 <Ionicons
                   name="close"
                   size={22}
-                  color={isDark ? '#9CA3AF' : '#64748B'}
+                  color={isDark ? "#9CA3AF" : "#64748B"}
                 />
               </TouchableOpacity>
             </View>
 
-            <ScrollView showsVerticalScrollIndicator={false} style={{ maxHeight: 420 }}>
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              style={{ maxHeight: 420 }}
+            >
               <Text
                 style={[
                   styles.modalSectionLabel,
-                  { color: isDark ? '#E5E7EB' : '#374151' },
+                  { color: isDark ? "#E5E7EB" : "#374151" },
                 ]}
               >
                 Falta tipificada cometida:
@@ -2432,29 +2843,29 @@ export const ActiveConversation: React.FC<Props> = ({
 
               {[
                 {
-                  tipo: 'PAGO_FUERA_PLATAFORMA',
-                  titulo: '💸 Cobro/pago por fuera de plataforma',
-                  sub: 'Evasión de Garantía Escrow',
+                  tipo: "PAGO_FUERA_PLATAFORMA",
+                  titulo: "💸 Cobro/pago por fuera de plataforma",
+                  sub: "Evasión de Garantía Escrow",
                 },
                 {
-                  tipo: 'ACOSO_O_LENGUAJE_OFENSIVO',
-                  titulo: '🤬 Lenguaje ofensivo o acoso',
-                  sub: 'Insultos o conducta inapropiada',
+                  tipo: "ACOSO_O_LENGUAJE_OFENSIVO",
+                  titulo: "🤬 Lenguaje ofensivo o acoso",
+                  sub: "Insultos o conducta inapropiada",
                 },
                 {
-                  tipo: 'INCUMPLIMIENTO_SERVICIO',
-                  titulo: '🚫 Incumplimiento del servicio',
-                  sub: 'Ausencia o abandono del trabajo',
+                  tipo: "INCUMPLIMIENTO_SERVICIO",
+                  titulo: "🚫 Incumplimiento del servicio",
+                  sub: "Ausencia o abandono del trabajo",
                 },
                 {
-                  tipo: 'SUPLANTACION_O_FRAUDE',
-                  titulo: '🎭 Perfil falso o fraude',
-                  sub: 'Suplantación de identidad o engaño',
+                  tipo: "SUPLANTACION_O_FRAUDE",
+                  titulo: "🎭 Perfil falso o fraude",
+                  sub: "Suplantación de identidad o engaño",
                 },
                 {
-                  tipo: 'OTRO',
-                  titulo: '⚠️ Otro motivo grave',
-                  sub: 'Infracción a las condiciones de uso',
+                  tipo: "OTRO",
+                  titulo: "⚠️ Otro motivo grave",
+                  sub: "Infracción a las condiciones de uso",
                 },
               ].map((item) => (
                 <TouchableOpacity
@@ -2465,17 +2876,17 @@ export const ActiveConversation: React.FC<Props> = ({
                       backgroundColor:
                         tipoMotivoDenuncia === item.tipo
                           ? isDark
-                            ? 'rgba(245, 158, 11, 0.15)'
-                            : '#FEF3C7'
+                            ? "rgba(245, 158, 11, 0.15)"
+                            : "#FEF3C7"
                           : isDark
-                            ? '#1F2937'
-                            : '#F8FAFC',
+                            ? "#1F2937"
+                            : "#F8FAFC",
                       borderColor:
                         tipoMotivoDenuncia === item.tipo
-                          ? '#D97706'
+                          ? "#D97706"
                           : isDark
-                            ? '#374151'
-                            : '#E2E8F0',
+                            ? "#374151"
+                            : "#E2E8F0",
                     },
                   ]}
                   onPress={() => setTipoMotivoDenuncia(item.tipo)}
@@ -2483,11 +2894,13 @@ export const ActiveConversation: React.FC<Props> = ({
                   <Ionicons
                     name={
                       tipoMotivoDenuncia === item.tipo
-                        ? 'radio-button-on'
-                        : 'radio-button-off'
+                        ? "radio-button-on"
+                        : "radio-button-off"
                     }
                     size={16}
-                    color={tipoMotivoDenuncia === item.tipo ? '#D97706' : '#94A3B8'}
+                    color={
+                      tipoMotivoDenuncia === item.tipo ? "#D97706" : "#94A3B8"
+                    }
                   />
                   <View style={{ flex: 1, marginLeft: 6 }}>
                     <Text
@@ -2496,18 +2909,20 @@ export const ActiveConversation: React.FC<Props> = ({
                         {
                           color:
                             tipoMotivoDenuncia === item.tipo
-                              ? '#B45309'
+                              ? "#B45309"
                               : isDark
-                                ? '#D1D5DB'
-                                : '#475569',
+                                ? "#D1D5DB"
+                                : "#475569",
                           fontWeight:
-                            tipoMotivoDenuncia === item.tipo ? '700' : '500',
+                            tipoMotivoDenuncia === item.tipo ? "700" : "500",
                         },
                       ]}
                     >
                       {item.titulo}
                     </Text>
-                    <Text style={{ fontSize: 11, color: '#94A3B8' }}>{item.sub}</Text>
+                    <Text style={{ fontSize: 11, color: "#94A3B8" }}>
+                      {item.sub}
+                    </Text>
                   </View>
                 </TouchableOpacity>
               ))}
@@ -2515,7 +2930,7 @@ export const ActiveConversation: React.FC<Props> = ({
               <Text
                 style={[
                   styles.modalSectionLabel,
-                  { color: isDark ? '#E5E7EB' : '#374151', marginTop: 12 },
+                  { color: isDark ? "#E5E7EB" : "#374151", marginTop: 12 },
                 ]}
               >
                 Descargo y detalles de los hechos *:
@@ -2530,9 +2945,9 @@ export const ActiveConversation: React.FC<Props> = ({
                 style={[
                   styles.modalTextarea,
                   {
-                    backgroundColor: isDark ? '#1F2937' : '#F8FAFC',
-                    borderColor: isDark ? '#374151' : '#E2E8F0',
-                    color: isDark ? '#FDFCF4' : '#1E293B',
+                    backgroundColor: isDark ? "#1F2937" : "#F8FAFC",
+                    borderColor: isDark ? "#374151" : "#E2E8F0",
+                    color: isDark ? "#FDFCF4" : "#1E293B",
                   },
                 ]}
               />
@@ -2540,22 +2955,23 @@ export const ActiveConversation: React.FC<Props> = ({
               <TouchableOpacity
                 style={[
                   styles.checkboxRow,
-                  { backgroundColor: isDark ? '#1F2937' : '#F1F5F9' },
+                  { backgroundColor: isDark ? "#1F2937" : "#F1F5F9" },
                 ]}
                 onPress={() => setBloquearAlDenunciar((prev) => !prev)}
               >
                 <Ionicons
-                  name={bloquearAlDenunciar ? 'checkbox' : 'square-outline'}
+                  name={bloquearAlDenunciar ? "checkbox" : "square-outline"}
                   size={20}
-                  color={bloquearAlDenunciar ? '#EF4444' : '#94A3B8'}
+                  color={bloquearAlDenunciar ? "#EF4444" : "#94A3B8"}
                 />
                 <Text
                   style={[
                     styles.checkboxText,
-                    { color: isDark ? '#FDFCF4' : '#1E293B' },
+                    { color: isDark ? "#FDFCF4" : "#1E293B" },
                   ]}
                 >
-                  Bloquear también a este usuario para no recibir más mensajes ni llamadas
+                  Bloquear también a este usuario para no recibir más mensajes
+                  ni llamadas
                 </Text>
               </TouchableOpacity>
             </ScrollView>
@@ -2564,7 +2980,7 @@ export const ActiveConversation: React.FC<Props> = ({
               <TouchableOpacity
                 style={[
                   styles.modalSecondaryBtn,
-                  { borderColor: isDark ? '#374151' : '#CBD5E1' },
+                  { borderColor: isDark ? "#374151" : "#CBD5E1" },
                 ]}
                 onPress={() => setMostrarModalDenuncia(false)}
                 disabled={denunciando}
@@ -2572,7 +2988,7 @@ export const ActiveConversation: React.FC<Props> = ({
                 <Text
                   style={[
                     styles.modalSecondaryBtnText,
-                    { color: isDark ? '#D1D5DB' : '#64748B' },
+                    { color: isDark ? "#D1D5DB" : "#64748B" },
                   ]}
                 >
                   Cancelar
@@ -2590,7 +3006,7 @@ export const ActiveConversation: React.FC<Props> = ({
                   <Ionicons name="shield-checkmark" size={16} color="#FFFFFF" />
                 )}
                 <Text style={styles.modalDangerBtnText}>
-                  {denunciando ? 'Enviando...' : 'Enviar Denuncia'}
+                  {denunciando ? "Enviando..." : "Enviar Denuncia"}
                 </Text>
               </TouchableOpacity>
             </View>
@@ -2606,8 +3022,8 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   header: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     paddingHorizontal: 16,
     paddingVertical: 12,
     borderBottomWidth: 1,
@@ -2617,8 +3033,8 @@ const styles = StyleSheet.create({
     marginRight: 8,
   },
   headerProfile: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     flex: 1,
   },
   headerAvatar: {
@@ -2626,47 +3042,47 @@ const styles = StyleSheet.create({
     height: 44,
     borderRadius: 22,
     marginRight: 10,
-    backgroundColor: '#E2E8F0',
+    backgroundColor: "#E2E8F0",
   },
   headerTextContainer: {
     flex: 1,
   },
   nameVerifiedRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
   },
   headerName: {
     fontSize: 17,
-    fontWeight: '700',
+    fontWeight: "700",
   },
   headerProfession: {
     fontSize: 12,
-    fontWeight: '500',
+    fontWeight: "500",
     marginTop: 1,
   },
   videoButton: {
     padding: 6,
   },
   blockedBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#FEF3C7',
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "#FEF3C7",
     paddingHorizontal: 16,
     paddingVertical: 10,
     borderBottomWidth: 1,
-    borderBottomColor: '#FDE68A',
+    borderBottomColor: "#FDE68A",
   },
   blockedBannerText: {
     marginLeft: 8,
     fontSize: 12.5,
-    color: '#92400E',
+    color: "#92400E",
     flex: 1,
     lineHeight: 18,
   },
   loadingContainer: {
     flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
+    justifyContent: "center",
+    alignItems: "center",
     padding: 20,
   },
   loadingText: {
@@ -2683,33 +3099,33 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   escrowStatusRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     gap: 8,
   },
   escrowActionsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     gap: 10,
     marginTop: 10,
   },
   escrowText: {
     fontSize: 13,
-    fontWeight: '700',
+    fontWeight: "700",
     flex: 1,
   },
   releaseButton: {
     flex: 1,
-    backgroundColor: '#10B981',
+    backgroundColor: "#10B981",
     paddingVertical: 10,
     paddingHorizontal: 14,
     borderRadius: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
+    alignItems: "center",
+    justifyContent: "center",
   },
   releaseButtonText: {
-    color: '#FFFFFF',
-    fontWeight: '700',
+    color: "#FFFFFF",
+    fontWeight: "700",
     fontSize: 13,
   },
   messagesContainer: {
@@ -2720,7 +3136,7 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
   },
   datePillContainer: {
-    alignItems: 'center',
+    alignItems: "center",
     marginVertical: 12,
   },
   datePill: {
@@ -2730,23 +3146,23 @@ const styles = StyleSheet.create({
   },
   dateText: {
     fontSize: 11,
-    fontWeight: '600',
+    fontWeight: "600",
   },
   callSummaryRow: {
-    width: '100%',
-    alignItems: 'center',
+    width: "100%",
+    alignItems: "center",
     marginVertical: 10,
   },
   callSummaryBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     paddingHorizontal: 14,
     paddingVertical: 8,
     borderRadius: 20,
     borderWidth: 1,
-    maxWidth: '85%',
+    maxWidth: "85%",
     gap: 10,
-    shadowColor: '#000',
+    shadowColor: "#000",
     shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.05,
     shadowRadius: 2,
@@ -2756,49 +3172,49 @@ const styles = StyleSheet.create({
     width: 28,
     height: 28,
     borderRadius: 14,
-    justifyContent: 'center',
-    alignItems: 'center',
+    justifyContent: "center",
+    alignItems: "center",
   },
   callSummaryTitle: {
     fontSize: 12,
-    fontWeight: '700',
+    fontWeight: "700",
   },
   callSummarySubtitle: {
     fontSize: 11,
-    color: '#94A3B8',
+    color: "#94A3B8",
   },
   callToActionBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     gap: 5,
-    backgroundColor: '#FF8C00',
+    backgroundColor: "#FF8C00",
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: 12,
     marginTop: 6,
-    alignSelf: 'flex-start',
+    alignSelf: "flex-start",
   },
   callToActionText: {
     fontSize: 11,
-    fontWeight: '700',
-    color: '#FFFFFF',
+    fontWeight: "700",
+    color: "#FFFFFF",
   },
   callSummaryTime: {
     fontSize: 10,
-    color: '#94A3B8',
+    color: "#94A3B8",
     marginLeft: 4,
   },
   messageRow: {
-    flexDirection: 'row',
+    flexDirection: "row",
     marginVertical: 6,
-    alignItems: 'flex-end',
+    alignItems: "flex-end",
   },
   messageRowLeft: {
-    justifyContent: 'flex-start',
+    justifyContent: "flex-start",
     marginRight: 48,
   },
   messageRowRight: {
-    justifyContent: 'flex-end',
+    justifyContent: "flex-end",
     marginLeft: 48,
   },
   bubbleAvatar: {
@@ -2812,21 +3228,21 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 10,
     borderRadius: 20,
-    maxWidth: '85%',
+    maxWidth: "85%",
   },
   bubbleOther: {
     borderBottomLeftRadius: 4,
     borderWidth: 1,
-    shadowColor: '#000',
+    shadowColor: "#000",
     shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.03,
     shadowRadius: 3,
     elevation: 1,
   },
   bubbleUser: {
-    backgroundColor: '#FF8C00',
+    backgroundColor: "#FF8C00",
     borderBottomRightRadius: 4,
-    shadowColor: '#FF8C00',
+    shadowColor: "#FF8C00",
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.2,
     shadowRadius: 4,
@@ -2836,11 +3252,11 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     paddingHorizontal: 16,
     minHeight: 40,
-    justifyContent: 'center',
+    justifyContent: "center",
   },
   typingDotsContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     gap: 5,
     height: 16,
   },
@@ -2853,10 +3269,10 @@ const styles = StyleSheet.create({
     width: 210,
     height: 145,
     borderRadius: 12,
-    overflow: 'hidden',
+    overflow: "hidden",
     marginBottom: 6,
-    position: 'relative',
-    cursor: Platform.OS === 'web' ? ('pointer' as any) : undefined,
+    position: "relative",
+    cursor: Platform.OS === "web" ? ("pointer" as any) : undefined,
   },
   attachedImage: {
     width: 210,
@@ -2864,48 +3280,48 @@ const styles = StyleSheet.create({
     borderRadius: 12,
   },
   imageOverlayBadge: {
-    position: 'absolute',
+    position: "absolute",
     bottom: 6,
     right: 6,
-    backgroundColor: 'rgba(0, 0, 0, 0.65)',
+    backgroundColor: "rgba(0, 0, 0, 0.65)",
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: 10,
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     gap: 4,
   },
   imageOverlayText: {
-    color: '#FFFFFF',
+    color: "#FFFFFF",
     fontSize: 10.5,
-    fontWeight: '600',
+    fontWeight: "600",
   },
   lightboxBackdrop: {
-    position: (Platform.OS === 'web' ? 'fixed' : 'absolute') as any,
+    position: (Platform.OS === "web" ? "fixed" : "absolute") as any,
     top: 0,
     left: 0,
     right: 0,
     bottom: 0,
-    width: '100%',
-    height: '100%',
-    backgroundColor: 'rgba(0, 0, 0, 0.95)',
-    justifyContent: 'space-between',
+    width: "100%",
+    height: "100%",
+    backgroundColor: "rgba(0, 0, 0, 0.95)",
+    justifyContent: "space-between",
     zIndex: 999999,
   },
   lightboxHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingTop: Platform.OS === 'ios' ? 52 : 30,
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    paddingTop: Platform.OS === "ios" ? 52 : 30,
     paddingHorizontal: 16,
     paddingBottom: 12,
     zIndex: 10,
   },
   lightboxButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     gap: 6,
-    backgroundColor: 'rgba(255, 255, 255, 0.2)',
+    backgroundColor: "rgba(255, 255, 255, 0.2)",
     paddingHorizontal: 14,
     paddingVertical: 8,
     borderRadius: 20,
@@ -2913,20 +3329,20 @@ const styles = StyleSheet.create({
   lightboxCloseButton: {
     paddingHorizontal: 12,
     paddingVertical: 8,
-    backgroundColor: 'rgba(239, 68, 68, 0.9)',
+    backgroundColor: "rgba(239, 68, 68, 0.9)",
   },
   lightboxButtonText: {
-    color: '#FFFFFF',
+    color: "#FFFFFF",
     fontSize: 12,
-    fontWeight: '600',
+    fontWeight: "600",
   },
   lightboxImageScrollContent: {
     flexGrow: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
+    justifyContent: "center",
+    alignItems: "center",
   },
   lightboxFullImage: {
-    width: '100%',
+    width: "100%",
     height: 480,
   },
   lightboxFullImageZoomed: {
@@ -2934,35 +3350,35 @@ const styles = StyleSheet.create({
     height: 650,
   },
   lightboxFooter: {
-    alignItems: 'center',
-    paddingBottom: Platform.OS === 'ios' ? 36 : 20,
+    alignItems: "center",
+    paddingBottom: Platform.OS === "ios" ? 36 : 20,
     paddingTop: 8,
   },
   lightboxFooterCloseBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     gap: 6,
-    backgroundColor: 'rgba(255, 255, 255, 0.15)',
+    backgroundColor: "rgba(255, 255, 255, 0.15)",
     paddingHorizontal: 16,
     paddingVertical: 8,
     borderRadius: 20,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.25)',
+    borderColor: "rgba(255, 255, 255, 0.25)",
   },
   lightboxFooterText: {
-    color: '#FFFFFF',
+    color: "#FFFFFF",
     fontSize: 12,
-    fontWeight: '600',
+    fontWeight: "600",
   },
   messageText: {
     fontSize: 14,
     lineHeight: 20,
-    fontWeight: '500',
+    fontWeight: "500",
   },
   bubbleFooter: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'flex-end',
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "flex-end",
     marginTop: 4,
   },
   timeText: {
@@ -2975,28 +3391,28 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     paddingHorizontal: 12,
     borderTopWidth: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     gap: 8,
   },
   suggestionsHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     gap: 4,
     paddingRight: 4,
   },
   suggestionsLabel: {
     fontSize: 11,
-    fontWeight: '700',
-    color: '#FF8C00',
+    fontWeight: "700",
+    color: "#FF8C00",
   },
   refreshSuggestionsButton: {
     padding: 2,
     marginLeft: 2,
   },
   suggestionsScrollContent: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     gap: 8,
     paddingRight: 10,
   },
@@ -3005,7 +3421,7 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     borderRadius: 16,
     borderWidth: 1,
-    shadowColor: '#000',
+    shadowColor: "#000",
     shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.05,
     shadowRadius: 1,
@@ -3013,11 +3429,11 @@ const styles = StyleSheet.create({
   },
   suggestionChipText: {
     fontSize: 12,
-    fontWeight: '600',
+    fontWeight: "600",
   },
   inputBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     paddingHorizontal: 14,
     paddingVertical: 10,
     borderTopWidth: 1,
@@ -3038,10 +3454,10 @@ const styles = StyleSheet.create({
     width: 42,
     height: 42,
     borderRadius: 21,
-    backgroundColor: '#FF8C00',
-    justifyContent: 'center',
-    alignItems: 'center',
-    shadowColor: '#FF8C00',
+    backgroundColor: "#FF8C00",
+    justifyContent: "center",
+    alignItems: "center",
+    shadowColor: "#FF8C00",
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.3,
     shadowRadius: 3,
@@ -3049,34 +3465,34 @@ const styles = StyleSheet.create({
   },
   recordingBar: {
     flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: 'rgba(239, 68, 68, 0.08)',
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    backgroundColor: "rgba(239, 68, 68, 0.08)",
     borderRadius: 24,
     paddingHorizontal: 16,
     paddingVertical: 6,
     borderWidth: 1,
-    borderColor: 'rgba(239, 68, 68, 0.25)',
+    borderColor: "rgba(239, 68, 68, 0.25)",
   },
   recordingInfo: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     gap: 8,
   },
   recordingDot: {
     width: 10,
     height: 10,
     borderRadius: 5,
-    backgroundColor: '#EF4444',
+    backgroundColor: "#EF4444",
   },
   recordingTimerText: {
     fontSize: 14,
-    fontWeight: '700',
+    fontWeight: "700",
   },
   recordingActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     gap: 12,
   },
   cancelRecordButton: {
@@ -3086,13 +3502,13 @@ const styles = StyleSheet.create({
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: '#FF8C00',
-    alignItems: 'center',
-    justifyContent: 'center',
+    backgroundColor: "#FF8C00",
+    alignItems: "center",
+    justifyContent: "center",
   },
   emptyConversationContainer: {
-    alignItems: 'center',
-    justifyContent: 'center',
+    alignItems: "center",
+    justifyContent: "center",
     paddingHorizontal: 32,
     paddingVertical: 50,
   },
@@ -3100,43 +3516,43 @@ const styles = StyleSheet.create({
     width: 72,
     height: 72,
     borderRadius: 36,
-    backgroundColor: 'rgba(255, 140, 0, 0.12)',
-    alignItems: 'center',
-    justifyContent: 'center',
+    backgroundColor: "rgba(255, 140, 0, 0.12)",
+    alignItems: "center",
+    justifyContent: "center",
     marginBottom: 16,
   },
   emptyConversationTitle: {
     fontSize: 18,
-    fontWeight: '700',
+    fontWeight: "700",
     marginBottom: 8,
-    textAlign: 'center',
+    textAlign: "center",
   },
   emptyConversationSubtitle: {
     fontSize: 14,
     lineHeight: 20,
-    textAlign: 'center',
+    textAlign: "center",
   },
   calendarButton: {
     padding: 6,
   },
   propuestaCard: {
-    width: '90%',
+    width: "90%",
     borderRadius: 16,
     padding: 14,
     borderWidth: 1.5,
     marginBottom: 6,
-    shadowColor: '#000',
+    shadowColor: "#000",
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.08,
     shadowRadius: 4,
     elevation: 3,
   },
   propuestaCardHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     gap: 10,
     borderBottomWidth: 1,
-    borderBottomColor: 'rgba(255, 140, 0, 0.2)',
+    borderBottomColor: "rgba(255, 140, 0, 0.2)",
     paddingBottom: 10,
     marginBottom: 10,
   },
@@ -3144,17 +3560,17 @@ const styles = StyleSheet.create({
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: 'rgba(255, 140, 0, 0.15)',
-    justifyContent: 'center',
-    alignItems: 'center',
+    backgroundColor: "rgba(255, 140, 0, 0.15)",
+    justifyContent: "center",
+    alignItems: "center",
   },
   propuestaTitle: {
     fontSize: 14,
-    fontWeight: '700',
+    fontWeight: "700",
   },
   propuestaSubtitle: {
     fontSize: 11,
-    color: '#94A3B8',
+    color: "#94A3B8",
   },
   propuestaBadge: {
     paddingHorizontal: 8,
@@ -3163,111 +3579,111 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   propuestaBadgePendiente: {
-    backgroundColor: '#FEF3C7',
-    borderColor: '#FCD34D',
+    backgroundColor: "#FEF3C7",
+    borderColor: "#FCD34D",
   },
   propuestaBadgeText: {
     fontSize: 10.5,
-    fontWeight: '700',
+    fontWeight: "700",
   },
   propuestaBadgeTextPendiente: {
-    color: '#B45309',
+    color: "#B45309",
     fontSize: 10.5,
-    fontWeight: '700',
+    fontWeight: "700",
   },
   propuestaBadgeAceptada: {
-    backgroundColor: '#D1FAE5',
-    borderColor: '#6EE7B7',
+    backgroundColor: "#D1FAE5",
+    borderColor: "#6EE7B7",
   },
   propuestaBadgeTextAceptada: {
-    color: '#047857',
+    color: "#047857",
     fontSize: 10.5,
-    fontWeight: '700',
+    fontWeight: "700",
   },
   propuestaBadgeReprogramar: {
-    backgroundColor: '#DBEAFE',
-    borderColor: '#93C5FD',
+    backgroundColor: "#DBEAFE",
+    borderColor: "#93C5FD",
   },
   propuestaBadgeTextReprogramar: {
-    color: '#1D4ED8',
+    color: "#1D4ED8",
     fontSize: 10.5,
-    fontWeight: '700',
+    fontWeight: "700",
   },
   propuestaGrid: {
     gap: 8,
     marginBottom: 8,
   },
   propuestaGridItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     gap: 8,
     padding: 8,
     borderRadius: 8,
   },
   propuestaLabel: {
     fontSize: 9.5,
-    color: '#94A3B8',
+    color: "#94A3B8",
   },
   propuestaVal: {
     fontSize: 12,
-    fontWeight: '600',
+    fontWeight: "600",
   },
   propuestaNotaBox: {
     padding: 8,
     borderRadius: 8,
-    backgroundColor: 'rgba(255, 140, 0, 0.08)',
+    backgroundColor: "rgba(255, 140, 0, 0.08)",
     borderWidth: 1,
-    borderColor: 'rgba(255, 140, 0, 0.2)',
+    borderColor: "rgba(255, 140, 0, 0.2)",
     marginBottom: 8,
   },
   propuestaNotaTitle: {
     fontSize: 10,
-    fontWeight: '700',
-    color: '#D97706',
+    fontWeight: "700",
+    color: "#D97706",
   },
   propuestaNotaText: {
     fontSize: 11.5,
     marginTop: 2,
   },
   propuestaActionsRow: {
-    flexDirection: 'row',
+    flexDirection: "row",
     gap: 8,
     marginTop: 4,
     marginBottom: 6,
   },
   propuestaAcceptBtn: {
     flex: 1,
-    backgroundColor: '#10B981',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
+    backgroundColor: "#10B981",
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
     gap: 6,
     paddingVertical: 9,
     borderRadius: 10,
   },
   propuestaAcceptBtnText: {
-    color: '#FFFFFF',
+    color: "#FFFFFF",
     fontSize: 12,
-    fontWeight: '700',
+    fontWeight: "700",
   },
   propuestaReprogramBtn: {
     paddingHorizontal: 12,
     paddingVertical: 9,
-    backgroundColor: 'rgba(148, 163, 184, 0.2)',
+    backgroundColor: "rgba(148, 163, 184, 0.2)",
     borderRadius: 10,
-    justifyContent: 'center',
-    alignItems: 'center',
+    justifyContent: "center",
+    alignItems: "center",
   },
   propuestaReprogramBtnText: {
-    color: '#475569',
+    color: "#475569",
     fontSize: 12,
-    fontWeight: '600',
+    fontWeight: "600",
   },
   propuestaWaitText: {
     fontSize: 11,
-    fontStyle: 'italic',
-    color: '#94A3B8',
-    textAlign: 'center',
+    fontStyle: "italic",
+    color: "#94A3B8",
+    textAlign: "center",
     marginVertical: 4,
   },
   propuestaConfirmedContainer: {
@@ -3275,94 +3691,94 @@ const styles = StyleSheet.create({
     marginVertical: 4,
   },
   googleCalendarBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
     gap: 6,
-    backgroundColor: 'rgba(255, 140, 0, 0.1)',
+    backgroundColor: "rgba(255, 140, 0, 0.1)",
     borderWidth: 1,
-    borderColor: 'rgba(255, 140, 0, 0.3)',
+    borderColor: "rgba(255, 140, 0, 0.3)",
     borderRadius: 10,
     paddingVertical: 8,
     paddingHorizontal: 12,
   },
   googleCalendarBtnText: {
-    color: '#FF8C00',
+    color: "#FF8C00",
     fontSize: 12,
-    fontWeight: '700',
+    fontWeight: "700",
   },
   propuestaConfirmedBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
     gap: 6,
-    backgroundColor: 'rgba(16, 185, 129, 0.1)',
+    backgroundColor: "rgba(16, 185, 129, 0.1)",
     borderWidth: 1,
-    borderColor: 'rgba(16, 185, 129, 0.3)',
+    borderColor: "rgba(16, 185, 129, 0.3)",
     borderRadius: 10,
     paddingVertical: 8,
     marginVertical: 4,
   },
   propuestaConfirmedText: {
-    color: '#059669',
+    color: "#059669",
     fontSize: 11.5,
-    fontWeight: '700',
+    fontWeight: "700",
   },
   propuestaReprogramBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
     gap: 6,
-    backgroundColor: 'rgba(59, 130, 246, 0.1)',
+    backgroundColor: "rgba(59, 130, 246, 0.1)",
     borderWidth: 1,
-    borderColor: 'rgba(59, 130, 246, 0.3)',
+    borderColor: "rgba(59, 130, 246, 0.3)",
     borderRadius: 10,
     paddingVertical: 8,
     marginVertical: 4,
   },
   propuestaReprogramText: {
-    color: '#2563EB',
+    color: "#2563EB",
     fontSize: 11.5,
-    fontWeight: '700',
+    fontWeight: "700",
   },
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.55)',
-    justifyContent: 'center',
-    alignItems: 'center',
+    backgroundColor: "rgba(0, 0, 0, 0.55)",
+    justifyContent: "center",
+    alignItems: "center",
     padding: 20,
   },
   modalContainer: {
-    width: '100%',
+    width: "100%",
     maxWidth: 400,
     borderRadius: 20,
     padding: 20,
-    shadowColor: '#000',
+    shadowColor: "#000",
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.15,
     shadowRadius: 10,
     elevation: 8,
   },
   modalHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
     borderBottomWidth: 1,
-    borderBottomColor: 'rgba(0,0,0,0.06)',
+    borderBottomColor: "rgba(0,0,0,0.06)",
     paddingBottom: 12,
     marginBottom: 16,
   },
   modalHeaderTitle: {
     fontSize: 16,
-    fontWeight: '700',
+    fontWeight: "700",
   },
   modalHeaderSubtitle: {
     fontSize: 11,
-    color: '#94A3B8',
+    color: "#94A3B8",
   },
   modalFieldLabel: {
     fontSize: 12,
-    fontWeight: '600',
+    fontWeight: "600",
     marginBottom: 4,
     marginTop: 8,
   },
@@ -3374,13 +3790,13 @@ const styles = StyleSheet.create({
     fontSize: 13,
   },
   modalButtonsRow: {
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
+    flexDirection: "row",
+    justifyContent: "flex-end",
     gap: 10,
     marginTop: 18,
     paddingTop: 12,
     borderTopWidth: 1,
-    borderTopColor: 'rgba(0,0,0,0.06)',
+    borderTopColor: "rgba(0,0,0,0.06)",
   },
   modalCancelBtn: {
     paddingHorizontal: 16,
@@ -3388,34 +3804,34 @@ const styles = StyleSheet.create({
     borderRadius: 10,
   },
   modalCancelBtnText: {
-    color: '#64748B',
+    color: "#64748B",
     fontSize: 13,
-    fontWeight: '600',
+    fontWeight: "600",
   },
   modalSubmitBtn: {
-    backgroundColor: '#FF8C00',
-    flexDirection: 'row',
-    alignItems: 'center',
+    backgroundColor: "#FF8C00",
+    flexDirection: "row",
+    alignItems: "center",
     gap: 6,
     paddingHorizontal: 16,
     paddingVertical: 10,
     borderRadius: 10,
-    shadowColor: '#FF8C00',
+    shadowColor: "#FF8C00",
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.3,
     shadowRadius: 3,
     elevation: 2,
   },
   modalSubmitBtnText: {
-    color: '#FFFFFF',
+    color: "#FFFFFF",
     fontSize: 13,
-    fontWeight: '700',
+    fontWeight: "700",
   },
   securityTipsBtn: {
     flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
     gap: 6,
     paddingHorizontal: 14,
     paddingVertical: 10,
@@ -3424,11 +3840,11 @@ const styles = StyleSheet.create({
   },
   securityTipsBtnText: {
     fontSize: 13,
-    fontWeight: '700',
+    fontWeight: "700",
   },
   liveSecurityAlert: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
+    flexDirection: "row",
+    alignItems: "flex-start",
     gap: 8,
     paddingHorizontal: 12,
     paddingVertical: 8,
@@ -3436,7 +3852,7 @@ const styles = StyleSheet.create({
   },
   liveSecurityAlertTitle: {
     fontSize: 11,
-    fontWeight: '700',
+    fontWeight: "700",
   },
   liveSecurityAlertText: {
     fontSize: 10.5,
@@ -3444,8 +3860,8 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   msgSecurityWarning: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
+    flexDirection: "row",
+    alignItems: "flex-start",
     gap: 6,
     marginTop: 6,
     padding: 6,
@@ -3453,20 +3869,20 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   msgSecurityWarningUser: {
-    backgroundColor: 'rgba(217, 119, 6, 0.35)',
-    borderColor: 'rgba(253, 230, 138, 0.4)',
+    backgroundColor: "rgba(217, 119, 6, 0.35)",
+    borderColor: "rgba(253, 230, 138, 0.4)",
   },
   msgSecurityWarningDark: {
-    backgroundColor: 'rgba(120, 53, 15, 0.3)',
-    borderColor: 'rgba(217, 119, 6, 0.3)',
+    backgroundColor: "rgba(120, 53, 15, 0.3)",
+    borderColor: "rgba(217, 119, 6, 0.3)",
   },
   msgSecurityWarningLight: {
-    backgroundColor: '#FFFBEB',
-    borderColor: '#FDE68A',
+    backgroundColor: "#FFFBEB",
+    borderColor: "#FDE68A",
   },
   msgSecurityWarningTitle: {
     fontSize: 10.5,
-    fontWeight: '700',
+    fontWeight: "700",
   },
   msgSecurityWarningText: {
     fontSize: 10,
@@ -3475,37 +3891,37 @@ const styles = StyleSheet.create({
   },
   securityModalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.6)',
-    justifyContent: 'center',
-    alignItems: 'center',
+    backgroundColor: "rgba(0, 0, 0, 0.6)",
+    justifyContent: "center",
+    alignItems: "center",
     padding: 20,
   },
   securityModalContainer: {
-    width: '100%',
+    width: "100%",
     maxWidth: 420,
     borderRadius: 20,
     padding: 20,
-    shadowColor: '#000',
+    shadowColor: "#000",
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.25,
     shadowRadius: 10,
     elevation: 6,
   },
   securityModalHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
     paddingBottom: 12,
     borderBottomWidth: 1,
-    borderBottomColor: 'rgba(0, 0, 0, 0.08)',
+    borderBottomColor: "rgba(0, 0, 0, 0.08)",
   },
   securityModalTitle: {
     fontSize: 15,
-    fontWeight: '700',
+    fontWeight: "700",
   },
   securityCard: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
+    flexDirection: "row",
+    alignItems: "flex-start",
     gap: 10,
     padding: 12,
     borderRadius: 14,
@@ -3517,7 +3933,7 @@ const styles = StyleSheet.create({
   },
   securityCardTitle: {
     fontSize: 13,
-    fontWeight: '700',
+    fontWeight: "700",
   },
   securityCardDesc: {
     fontSize: 11.5,
@@ -3526,16 +3942,16 @@ const styles = StyleSheet.create({
   },
   securityModalCloseBtn: {
     marginTop: 18,
-    backgroundColor: '#10B981',
+    backgroundColor: "#10B981",
     borderRadius: 12,
     paddingVertical: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
+    alignItems: "center",
+    justifyContent: "center",
   },
   securityModalCloseBtnText: {
-    color: '#FFFFFF',
+    color: "#FFFFFF",
     fontSize: 13,
-    fontWeight: '700',
+    fontWeight: "700",
   },
   menuOpcionesBtn: {
     padding: 6,
@@ -3543,20 +3959,20 @@ const styles = StyleSheet.create({
   },
   modalBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.65)',
-    justifyContent: 'center',
-    alignItems: 'center',
+    backgroundColor: "rgba(0, 0, 0, 0.65)",
+    justifyContent: "center",
+    alignItems: "center",
     padding: 16,
   },
   actionSheetContainer: {
-    width: '100%',
+    width: "100%",
     maxWidth: 440,
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
     padding: 20,
-    paddingBottom: Platform.OS === 'ios' ? 36 : 24,
-    marginTop: 'auto',
-    shadowColor: '#000',
+    paddingBottom: Platform.OS === "ios" ? 36 : 24,
+    marginTop: "auto",
+    shadowColor: "#000",
     shadowOffset: { width: 0, height: -4 },
     shadowOpacity: 0.2,
     shadowRadius: 10,
@@ -3566,18 +3982,18 @@ const styles = StyleSheet.create({
     width: 36,
     height: 4,
     borderRadius: 2,
-    backgroundColor: '#94A3B8',
-    alignSelf: 'center',
+    backgroundColor: "#94A3B8",
+    alignSelf: "center",
     marginBottom: 14,
   },
   actionSheetTitle: {
     fontSize: 16,
-    fontWeight: '700',
+    fontWeight: "700",
     marginBottom: 16,
   },
   actionSheetOption: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     paddingVertical: 12,
     paddingHorizontal: 8,
     borderRadius: 12,
@@ -3587,74 +4003,74 @@ const styles = StyleSheet.create({
     width: 38,
     height: 38,
     borderRadius: 19,
-    alignItems: 'center',
-    justifyContent: 'center',
+    alignItems: "center",
+    justifyContent: "center",
   },
   actionSheetOptionText: {
     fontSize: 14,
-    fontWeight: '700',
+    fontWeight: "700",
   },
   actionSheetOptionSub: {
     fontSize: 11.5,
-    color: '#94A3B8',
+    color: "#94A3B8",
     marginTop: 2,
   },
   actionSheetCancelBtn: {
     marginTop: 14,
     paddingVertical: 12,
     borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
+    alignItems: "center",
+    justifyContent: "center",
   },
   actionSheetCancelText: {
     fontSize: 14,
-    fontWeight: '600',
+    fontWeight: "600",
   },
   securityModalCard: {
-    width: '100%',
+    width: "100%",
     maxWidth: 440,
     borderRadius: 20,
     padding: 20,
-    maxHeight: '90%',
-    shadowColor: '#000',
+    maxHeight: "90%",
+    shadowColor: "#000",
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.25,
     shadowRadius: 12,
     elevation: 8,
   },
   securityModalCardHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
     marginBottom: 14,
     paddingBottom: 10,
     borderBottomWidth: 1,
-    borderBottomColor: 'rgba(0, 0, 0, 0.08)',
+    borderBottomColor: "rgba(0, 0, 0, 0.08)",
   },
   iconCircleDanger: {
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: 'rgba(239, 68, 68, 0.15)',
-    alignItems: 'center',
-    justifyContent: 'center',
+    backgroundColor: "rgba(239, 68, 68, 0.15)",
+    alignItems: "center",
+    justifyContent: "center",
   },
   securityModalCardTitle: {
     fontSize: 15,
-    fontWeight: '700',
+    fontWeight: "700",
   },
   securityModalCardSubtitle: {
     fontSize: 11.5,
-    color: '#94A3B8',
+    color: "#94A3B8",
   },
   modalSectionLabel: {
     fontSize: 12.5,
-    fontWeight: '600',
+    fontWeight: "600",
     marginBottom: 8,
   },
   radioOptionPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     paddingVertical: 10,
     paddingHorizontal: 12,
     borderRadius: 12,
@@ -3670,14 +4086,14 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     padding: 10,
     fontSize: 13,
-    textAlignVertical: 'top',
+    textAlignVertical: "top",
     minHeight: 70,
   },
   warningAlertBox: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    backgroundColor: 'rgba(245, 158, 11, 0.12)',
-    borderColor: 'rgba(245, 158, 11, 0.3)',
+    flexDirection: "row",
+    alignItems: "flex-start",
+    backgroundColor: "rgba(245, 158, 11, 0.12)",
+    borderColor: "rgba(245, 158, 11, 0.3)",
     borderWidth: 1,
     borderRadius: 12,
     padding: 10,
@@ -3689,11 +4105,11 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 11.5,
     lineHeight: 16,
-    color: '#D97706',
+    color: "#D97706",
   },
   checkboxRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     padding: 10,
     borderRadius: 10,
     marginTop: 12,
@@ -3703,11 +4119,11 @@ const styles = StyleSheet.create({
   checkboxText: {
     flex: 1,
     fontSize: 12,
-    fontWeight: '500',
+    fontWeight: "500",
   },
   modalActionButtonsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     gap: 10,
     marginTop: 16,
   },
@@ -3716,26 +4132,26 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderRadius: 12,
     paddingVertical: 11,
-    alignItems: 'center',
-    justifyContent: 'center',
+    alignItems: "center",
+    justifyContent: "center",
   },
   modalSecondaryBtnText: {
     fontSize: 13,
-    fontWeight: '600',
+    fontWeight: "600",
   },
   modalDangerBtn: {
     flex: 1.5,
-    backgroundColor: '#EF4444',
+    backgroundColor: "#EF4444",
     borderRadius: 12,
     paddingVertical: 11,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
     gap: 6,
   },
   modalDangerBtnText: {
-    color: '#FFFFFF',
+    color: "#FFFFFF",
     fontSize: 13,
-    fontWeight: '700',
+    fontWeight: "700",
   },
 });
