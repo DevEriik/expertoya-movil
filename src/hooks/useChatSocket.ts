@@ -6,6 +6,7 @@ import { Alert, Platform } from 'react-native';
 import { apiClient, API_URL } from '@/utils/api';
 import { createFormDataFile } from '@/utils/fileUpload';
 import { MensajeChatModel, VideoCallInvitation } from '@/types/chat';
+import { setActiveChatSolicitudId } from '@/components/GlobalIncomingCallListener';
 
 interface UseChatSocketParams {
   solicitudId: string;
@@ -94,6 +95,7 @@ export const useChatSocket = ({ solicitudId, userId, token }: UseChatSocketParam
     });
 
     socketRef.current = socket;
+    setActiveChatSolicitudId(solicitudId);
 
     socket.on('connect', () => {
       console.log('🟢 Socket conectado a la sala de chat');
@@ -262,6 +264,7 @@ export const useChatSocket = ({ solicitudId, userId, token }: UseChatSocketParam
     });
 
     return () => {
+      setActiveChatSolicitudId(null);
       if (typingSafetyTimeoutRef.current) clearTimeout(typingSafetyTimeoutRef.current);
       if (typingDebounceTimeoutRef.current) clearTimeout(typingDebounceTimeoutRef.current);
       socket.disconnect();

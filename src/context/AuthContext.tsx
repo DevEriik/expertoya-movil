@@ -3,6 +3,7 @@ import React, { createContext, useContext, useEffect, useState } from "react";
 import { DeviceEventEmitter } from "react-native";
 import { apiClient } from "../utils/api";
 import {
+  getCachedPushToken,
   registerPushToken,
   resetPushTokenCache,
 } from "../utils/pushNotifications";
@@ -121,8 +122,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     try {
       const currentToken = await getToken("auth_token");
       if (currentToken) {
+        const pushToken = getCachedPushToken();
         await apiClient("/api/auth/logout", {
           method: "POST",
+          body: pushToken ? JSON.stringify({ pushToken }) : undefined,
           useToken: true,
         });
       }

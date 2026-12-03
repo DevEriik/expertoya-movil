@@ -81,12 +81,14 @@ export default function CallScreen() {
     otherName,
     otherAvatar,
     role = 'cliente',
+    fromPush,
   } = useLocalSearchParams<{
     id: string;
     roomUrl: string;
     otherName?: string;
     otherAvatar?: string;
     role?: string;
+    fromPush?: string;
   }>();
 
   const userRole = (role === 'PROFESIONAL' || role === 'profesional') ? 'profesional' : 'cliente';
@@ -154,6 +156,9 @@ export default function CallScreen() {
 
     socket.on('connect', () => {
       socket.emit('join_solicitud', { solicitud_id: solicitudId });
+      if (fromPush === '1') {
+        socket.emit('call:accept', { solicitud_id: solicitudId });
+      }
     });
 
     socket.on('call:ended', (data: { solicitud_id: string; motivo?: string; finalizado_por?: string }) => {

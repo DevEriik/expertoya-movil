@@ -13,6 +13,8 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useAccessibility } from "@/context/AccessibilityContext";
+import { useLocation } from "@/hooks/useLocation";
+import { isInCoverageZone } from "@/utils/geoZone";
 
 import { useOnboarding } from "../../hooks/useOnboarding";
 import { getToken } from "../../utils/secureStore";
@@ -24,6 +26,8 @@ export const OnboardingScreen: React.FC = () => {
   const router = useRouter();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const { isDarkMode: isDark } = useAccessibility();
+  const { getCurrentLocation, loading: gpsLoading } = useLocation();
+  const [geocodingLoading, setGeocodingLoading] = useState(false);
 
   const {
     state,
@@ -31,12 +35,102 @@ export const OnboardingScreen: React.FC = () => {
     tradesCatalog,
     toggleTrade,
     setCuit,
+    setLocation,
     pickDocument,
     pickDocumentFile,
     removeDocument,
     handleNextStep,
     handlePrevStep,
   } = useOnboarding();
+
+  const resolveCityFallback = (address: string) => {
+    const norm = address
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase();
+    if (norm.includes("plottier")) return { lat: -38.9667, lng: -68.2333 };
+    if (norm.includes("cipolletti")) return { lat: -38.9339, lng: -67.9903 };
+    if (norm.includes("neuquen")) return { lat: -38.9516, lng: -68.0591 };
+    return null;
+  };
+
+  const handleUseCurrentGPS = async () => {
+    const current = await getCurrentLocation();
+    if (!current) {
+      Alert.alert(
+        "Ubicación no disponible",
+        "No pudimos obtener tu ubicación GPS. Podés escribir tu domicilio y presionar Ubicar dirección.",
+      );
+      return;
+    }
+    if (!isInCoverageZone(current)) {
+      Alert.alert(
+        "Fuera de zona",
+        "Tu ubicación actual parece estar fuera de Neuquén, Plottier o Cipolletti.",
+      );
+      return;
+    }
+    setLocation({
+      latitud: current.lat,
+      longitud: current.lng,
+      ...(state.location.domicilio.trim().length < 5
+        ? {
+            domicilio: `Ubicación GPS (${current.lat.toFixed(4)}, ${current.lng.toFixed(4)})`,
+          }
+        : {}),
+    });
+  };
+
+  const handleGeocodeDomicilio = async () => {
+    const raw = state.location.domicilio.trim();
+    if (raw.length < 5) {
+      Alert.alert(
+        "Domicilio incompleto",
+        "Ingresá calle, número y ciudad (ej: Av. Argentina 450, Neuquén).",
+      );
+      return;
+    }
+    setGeocodingLoading(true);
+    try {
+      const q = `${raw}, Argentina`;
+      const res = await fetch(
+        `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(q)}`,
+        { headers: { Accept: "application/json" } },
+      );
+      if (res.ok) {
+        const list = await res.json();
+        if (Array.isArray(list) && list.length > 0) {
+          const lat = Number(list[0].lat);
+          const lng = Number(list[0].lon);
+          if (!isNaN(lat) && !isNaN(lng) && isInCoverageZone({ lat, lng })) {
+            setLocation({ latitud: lat, longitud: lng });
+            return;
+          }
+        }
+      }
+      const fallback = resolveCityFallback(raw);
+      if (fallback) {
+        setLocation({ latitud: fallback.lat, longitud: fallback.lng });
+        return;
+      }
+      Alert.alert(
+        "No pudimos ubicar la dirección",
+        "Incluí la ciudad (Neuquén, Plottier o Cipolletti) o usá tu GPS actual.",
+      );
+    } catch {
+      const fallback = resolveCityFallback(raw);
+      if (fallback) {
+        setLocation({ latitud: fallback.lat, longitud: fallback.lng });
+      } else {
+        Alert.alert(
+          "Error al ubicar",
+          "No pudimos validar las coordenadas. Probá con Usar GPS actual.",
+        );
+      }
+    } finally {
+      setGeocodingLoading(false);
+    }
+  };
 
   const handlePrimaryAction = async () => {
     if (!canAdvance || isSubmitting) return;
@@ -68,6 +162,11 @@ export const OnboardingScreen: React.FC = () => {
           const formData = new FormData();
           formData.append("cuit", String(state.fiscal.cuit || ""));
           formData.append("oficios_ids", JSON.stringify(state.trades.selectedTradeIds));
+          formData.append("domicilio", state.location.domicilio.trim());
+          if (state.location.latitud !== null && state.location.longitud !== null) {
+            formData.append("latitud", String(state.location.latitud));
+            formData.append("longitud", String(state.location.longitud));
+          }
 
           const appendFile = (key: string, slot: any) => {
             if (slot && slot.uri) {
@@ -312,6 +411,138 @@ export const OnboardingScreen: React.FC = () => {
                   })
                 }
               />
+
+              <View
+                style={[
+                  styles.domicilioCard,
+                  {
+                    backgroundColor: isDark ? "#1F2937" : "#FFFFFF",
+                    borderColor:
+                      state.location.latitud !== null
+                        ? isDark
+                          ? "#33EFA5"
+                          : "#10B981"
+                        : isDark
+                          ? "#374151"
+                          : "#E2E8F0",
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.inputLabel,
+                    { color: isDark ? "#F3F4F6" : "#1E293B" },
+                  ]}
+                >
+                  6. Domicilio Real (para el mapa)
+                </Text>
+                <Text
+                  style={[
+                    styles.domicilioHint,
+                    { color: isDark ? "#94A3B8" : "#64748B" },
+                  ]}
+                >
+                  Se usa para mostrar tu pin cercano cuando un cliente busca con GPS.
+                </Text>
+
+                <View
+                  style={[
+                    styles.inputContainer,
+                    {
+                      backgroundColor: isDark ? "#111827" : "#F8FAFC",
+                      borderColor: isDark ? "#374151" : "#CBD5E1",
+                    },
+                  ]}
+                >
+                  <Ionicons
+                    name="home-outline"
+                    size={18}
+                    color={isDark ? "#94A3B8" : "#64748B"}
+                    style={{ marginRight: 8 }}
+                  />
+                  <TextInput
+                    style={[
+                      styles.textInput,
+                      { color: isDark ? "#F3F4F6" : "#0F172A" },
+                    ]}
+                    placeholder="Ej: Av. Argentina 450, Neuquén"
+                    placeholderTextColor={isDark ? "#6B7280" : "#94A3B8"}
+                    value={state.location.domicilio}
+                    onChangeText={(text) => {
+                      const cityFallback = resolveCityFallback(text);
+                      setLocation({
+                        domicilio: text,
+                        latitud: cityFallback ? cityFallback.lat : null,
+                        longitud: cityFallback ? cityFallback.lng : null,
+                      });
+                    }}
+                  />
+                </View>
+
+                <View style={styles.domicilioActionsRow}>
+                  <TouchableOpacity
+                    style={[
+                      styles.domicilioActionBtn,
+                      {
+                        backgroundColor: isDark ? "#003366" : "#E8F0FE",
+                      },
+                    ]}
+                    onPress={handleUseCurrentGPS}
+                    disabled={gpsLoading}
+                  >
+                    {gpsLoading ? (
+                      <ActivityIndicator size="small" color="#1A73E8" />
+                    ) : (
+                      <>
+                        <Ionicons name="locate" size={16} color="#1A73E8" />
+                        <Text style={styles.domicilioActionText}>Usar GPS</Text>
+                      </>
+                    )}
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={[
+                      styles.domicilioActionBtn,
+                      {
+                        backgroundColor: isDark ? "#451A03" : "#FFF7ED",
+                      },
+                    ]}
+                    onPress={handleGeocodeDomicilio}
+                    disabled={geocodingLoading}
+                  >
+                    {geocodingLoading ? (
+                      <ActivityIndicator size="small" color="#FF8C00" />
+                    ) : (
+                      <>
+                        <Ionicons name="map-outline" size={16} color="#FF8C00" />
+                        <Text
+                          style={[
+                            styles.domicilioActionText,
+                            { color: "#FF8C00" },
+                          ]}
+                        >
+                          Ubicar dirección
+                        </Text>
+                      </>
+                    )}
+                  </TouchableOpacity>
+                </View>
+
+                {state.location.latitud !== null &&
+                  state.location.longitud !== null && (
+                    <View style={styles.domicilioVerifiedRow}>
+                      <Ionicons
+                        name="checkmark-circle"
+                        size={16}
+                        color="#10B981"
+                      />
+                      <Text style={styles.domicilioVerifiedText}>
+                        Coordenadas listas ({state.location.latitud.toFixed(4)},{" "}
+                        {state.location.longitud.toFixed(4)})
+                      </Text>
+                    </View>
+                  )}
+              </View>
             </View>
           )}
 
@@ -994,5 +1225,47 @@ const styles = StyleSheet.create({
     fontSize: 12,
     flex: 1,
     lineHeight: 16,
+  },
+  domicilioCard: {
+    borderWidth: 1.5,
+    borderRadius: 16,
+    padding: 14,
+    marginTop: 4,
+    marginBottom: 14,
+    gap: 8,
+  },
+  domicilioHint: {
+    fontSize: 12,
+    lineHeight: 16,
+  },
+  domicilioActionsRow: {
+    flexDirection: "row",
+    gap: 10,
+    marginTop: 4,
+  },
+  domicilioActionBtn: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    paddingVertical: 10,
+    borderRadius: 10,
+  },
+  domicilioActionText: {
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#1A73E8",
+  },
+  domicilioVerifiedRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    marginTop: 2,
+  },
+  domicilioVerifiedText: {
+    fontSize: 12,
+    fontWeight: "600",
+    color: "#10B981",
   },
 });
