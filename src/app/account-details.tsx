@@ -1,6 +1,7 @@
 import ConfirmDeleteModal from "@/components/ConfirmDeleteModal";
 import ServiceCard from "@/components/ServiceCard";
 import ServiceDetailModal from "@/components/ServiceDetailModal";
+import { SettingsHeader } from "@/components/SettingsHeader";
 import { Ionicons } from "@/components/ui/VectorIcons";
 import { useAccessibility } from "@/context/AccessibilityContext";
 import { useAuth } from "@/context/AuthContext";
@@ -175,32 +176,7 @@ export default function AccountDetailsScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
-      <View
-        style={[
-          styles.header,
-          {
-            paddingTop: insets.top + 10,
-            backgroundColor: colors.backgroundElement,
-          },
-        ]}
-      >
-        <TouchableOpacity
-          onPress={() => {
-            if (router.canGoBack()) {
-              router.back();
-            } else {
-              router.replace("/(tabs)/profile");
-            }
-          }}
-          style={styles.backButton}
-        >
-          <Ionicons name="arrow-back" size={24} color={colors.text} />
-        </TouchableOpacity>
-        <Text style={[styles.headerTitle, { color: colors.text }]}>
-          Detalles de la Cuenta
-        </Text>
-        <View style={{ width: 24 }} />
-      </View>
+      <SettingsHeader title="Detalles de la Cuenta" />
 
       <FlatList
         data={isAprobado ? services : []}
@@ -762,17 +738,6 @@ export default function AccountDetailsScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 16,
-    paddingBottom: 16,
-    borderBottomWidth: 1,
-    borderBottomColor: "rgba(0,0,0,0.05)",
-  },
-  backButton: { paddingVertical: 8, alignSelf: "flex-start" },
-  headerTitle: { fontSize: 18, fontWeight: "700" },
 
   card: {
     borderRadius: 20,

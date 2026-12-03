@@ -1,23 +1,25 @@
+import { SettingsHeader } from "@/components/SettingsHeader";
+import { Ionicons } from "@/components/ui/VectorIcons";
 import { useAccessibility } from "@/context/AccessibilityContext";
 import { useTheme } from "@/hooks/use-theme";
+import { useFocusEffect, useRouter } from "@/navigation/routerCompat";
 import { apiClient } from "@/utils/api";
 import { clearBadge, syncBadgeCount } from "@/utils/badge";
 import { resolverRutaNotificacion } from "@/utils/notificationRouting";
-import { Ionicons } from '@/components/ui/VectorIcons';
-import { useFocusEffect, useRouter } from '@/navigation/routerCompat';
-import { useCallback, useState, type ComponentProps } from "react";
+import { useCallback, useMemo, useState, type ComponentProps } from "react";
 import {
   ActivityIndicator,
-  FlatList,
   RefreshControl,
+  ScrollView,
+  SectionList,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
 } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 type IconName = ComponentProps<typeof Ionicons>["name"];
+type FilterKey = "TODAS" | "NO_LEIDAS" | "MENSAJES" | "SOLICITUDES" | "PAGOS";
 
 interface NotificacionItem {
   id: string;
@@ -30,6 +32,11 @@ interface NotificacionItem {
   createdAt: string;
 }
 
+interface NotificacionSection {
+  title: string;
+  data: NotificacionItem[];
+}
+
 const ICONOS: Record<string, IconName> = {
   MENSAJE_CHAT: "chatbubble-ellipses-outline",
   NUEVA_SOLICITUD: "document-text-outline",
@@ -37,6 +44,42 @@ const ICONOS: Record<string, IconName> = {
   ESTADO_PAGO: "card-outline",
   LLAMADA_ENTRANTE: "call-outline",
 };
+
+function getVisualStyle(
+  tipo: string,
+  critica: boolean,
+  isDark: boolean,
+): { bg: string; color: string } {
+  if (critica) {
+    return {
+      bg: isDark ? "#3D181A" : "#FCE8E6",
+      color: isDark ? "#FF6B6B" : "#D93025",
+    };
+  }
+  switch (tipo) {
+    case "ESTADO_PAGO":
+      return {
+        bg: isDark ? "#003311" : "#E6F4EA",
+        color: isDark ? "#4CAF50" : "#1E8E3E",
+      };
+    case "NUEVA_SOLICITUD":
+    case "PROPUESTA_VISITA":
+      return {
+        bg: isDark ? "#4D3300" : "#FEF3E0",
+        color: isDark ? "#FFB74D" : "#F29900",
+      };
+    case "LLAMADA_ENTRANTE":
+      return {
+        bg: isDark ? "#2D1B4E" : "#F3E8FD",
+        color: isDark ? "#C084FC" : "#7E22CE",
+      };
+    default:
+      return {
+        bg: isDark ? "#003366" : "#E8F0FE",
+        color: isDark ? "#66B2FF" : "#1A73E8",
+      };
+  }
+}
 
 function formatearFecha(iso: string): string {
   const fecha = new Date(iso);
@@ -55,14 +98,50 @@ function formatearFecha(iso: string): string {
   });
 }
 
+function obtenerGrupoFecha(iso: string): string {
+  const fecha = new Date(iso);
+  if (Number.isNaN(fecha.getTime())) return "Anteriores";
+
+  const hoy = new Date();
+  const inicioHoy = new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate());
+  const inicioAyer = new Date(inicioHoy.getTime() - 24 * 60 * 60 * 1000);
+  const inicioSemana = new Date(inicioHoy.getTime() - 7 * 24 * 60 * 60 * 1000);
+
+  if (fecha >= inicioHoy) return "Hoy";
+  if (fecha >= inicioAyer) return "Ayer";
+  if (fecha >= inicioSemana) return "Esta semana";
+  return "Anteriores";
+}
+
+function coincideFiltro(item: NotificacionItem, filtro: FilterKey): boolean {
+  switch (filtro) {
+    case "NO_LEIDAS":
+      return !item.leida;
+    case "MENSAJES":
+      return item.tipo === "MENSAJE_CHAT";
+    case "SOLICITUDES":
+      return (
+        item.tipo === "NUEVA_SOLICITUD" || item.tipo === "PROPUESTA_VISITA"
+      );
+    case "PAGOS":
+      return (
+        item.tipo === "ESTADO_PAGO" ||
+        item.tipo === "LLAMADA_ENTRANTE" ||
+        item.critica
+      );
+    default:
+      return true;
+  }
+}
+
 export default function NotificacionesScreen() {
   const router = useRouter();
-  const insets = useSafeAreaInsets();
   const colors = useTheme();
   const { isDarkMode: isDark } = useAccessibility();
 
   const [items, setItems] = useState<NotificacionItem[]>([]);
   const [noLeidas, setNoLeidas] = useState(0);
+  const [filtro, setFiltro] = useState<FilterKey>("TODAS");
   const [cargando, setCargando] = useState(true);
   const [refrescando, setRefrescando] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -131,40 +210,125 @@ export default function NotificacionesScreen() {
     router.push(resolverRutaNotificacion(item.data));
   };
 
+  const sections = useMemo<NotificacionSection[]>(() => {
+    const filtrados = items.filter((item) => coincideFiltro(item, filtro));
+    const grupos = new Map<string, NotificacionItem[]>();
+    const orden = ["Hoy", "Ayer", "Esta semana", "Anteriores"];
+
+    for (const item of filtrados) {
+      const grupo = obtenerGrupoFecha(item.createdAt);
+      const lista = grupos.get(grupo) || [];
+      lista.push(item);
+      grupos.set(grupo, lista);
+    }
+
+    return orden
+      .filter((key) => (grupos.get(key)?.length ?? 0) > 0)
+      .map((key) => ({
+        title: key,
+        data: grupos.get(key)!,
+      }));
+  }, [items, filtro]);
+
+  const filters: { key: FilterKey; label: string; count?: number }[] = [
+    { key: "TODAS", label: "Todas", count: items.length },
+    { key: "NO_LEIDAS", label: "Sin leer", count: noLeidas },
+    { key: "MENSAJES", label: "Mensajes" },
+    { key: "SOLICITUDES", label: "Solicitudes" },
+    { key: "PAGOS", label: "Pagos y alertas" },
+  ];
+
   return (
-    <View
-      style={[
-        styles.container,
-        { backgroundColor: colors.background, paddingTop: insets.top },
-      ]}
-    >
-      <View style={styles.header}>
-        <TouchableOpacity
-          onPress={() => router.back()}
-          hitSlop={12}
-          style={styles.backButton}
-        >
-          <Ionicons name="arrow-back" size={24} color={colors.text} />
-        </TouchableOpacity>
+    <View style={[styles.container, { backgroundColor: colors.background }]}>
+      <SettingsHeader title="Bandeja de Notificaciones" />
 
-        <Text style={[styles.title, { color: colors.text }]}>
-          Notificaciones
-        </Text>
+      {/* Barra de resumen y filtros */}
+      <View
+        style={[
+          styles.toolbar,
+          { backgroundColor: colors.backgroundElement },
+        ]}
+      >
+        <View style={styles.summaryRow}>
+          <Text style={[styles.summaryText, { color: colors.textSecondary }]}>
+            {noLeidas > 0
+              ? `${noLeidas} ${noLeidas === 1 ? "notificación sin leer" : "notificaciones sin leer"}`
+              : "Estás al día"}
+          </Text>
 
-        <TouchableOpacity
-          onPress={marcarTodas}
-          disabled={noLeidas === 0}
-          style={styles.markAll}
-        >
-          <Text
+          <TouchableOpacity
+            onPress={marcarTodas}
+            disabled={noLeidas === 0}
             style={[
-              styles.markAllText,
-              { color: noLeidas === 0 ? colors.textSecondary : colors.primary },
+              styles.markAllPill,
+              {
+                backgroundColor:
+                  noLeidas === 0
+                    ? colors.backgroundSelected
+                    : isDark
+                      ? "rgba(255, 138, 0, 0.2)"
+                      : "#FFF3E0",
+              },
             ]}
           >
-            Leídas
-          </Text>
-        </TouchableOpacity>
+            <Ionicons
+              name="checkmark-done-outline"
+              size={15}
+              color={noLeidas === 0 ? colors.textSecondary : colors.primary}
+            />
+            <Text
+              style={[
+                styles.markAllText,
+                {
+                  color:
+                    noLeidas === 0 ? colors.textSecondary : colors.primary,
+                },
+              ]}
+            >
+              Marcar leídas
+            </Text>
+          </TouchableOpacity>
+        </View>
+
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.filterChipsRow}
+        >
+          {filters.map((f) => {
+            const active = filtro === f.key;
+            return (
+              <TouchableOpacity
+                key={f.key}
+                onPress={() => setFiltro(f.key)}
+                activeOpacity={0.75}
+                style={[
+                  styles.filterChip,
+                  {
+                    backgroundColor: active
+                      ? colors.primary
+                      : colors.background,
+                    borderColor: active
+                      ? colors.primary
+                      : colors.backgroundSelected,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.filterChipText,
+                    { color: active ? "#FFFFFF" : colors.textSecondary },
+                  ]}
+                >
+                  {f.label}
+                  {typeof f.count === "number" && f.count > 0
+                    ? ` (${f.count})`
+                    : ""}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
       </View>
 
       {cargando ? (
@@ -172,11 +336,12 @@ export default function NotificacionesScreen() {
           <ActivityIndicator size="large" color={colors.primary} />
         </View>
       ) : (
-        <FlatList
-          data={items}
+        <SectionList
+          sections={sections}
           keyExtractor={(item) => item.id}
+          stickySectionHeadersEnabled={false}
           contentContainerStyle={
-            items.length === 0 ? styles.emptyContainer : styles.listContent
+            sections.length === 0 ? styles.emptyContainer : styles.listContent
           }
           refreshControl={
             <RefreshControl
@@ -186,6 +351,26 @@ export default function NotificacionesScreen() {
               colors={[colors.primary]}
             />
           }
+          renderSectionHeader={({ section }) => (
+            <View style={styles.sectionHeader}>
+              <Text
+                style={[
+                  styles.sectionHeaderTitle,
+                  { color: colors.textSecondary },
+                ]}
+              >
+                {section.title.toUpperCase()}
+              </Text>
+              <Text
+                style={[
+                  styles.sectionHeaderCount,
+                  { color: colors.textSecondary },
+                ]}
+              >
+                {section.data.length}
+              </Text>
+            </View>
+          )}
           ListEmptyComponent={
             <View style={styles.center}>
               <Ionicons
@@ -194,9 +379,13 @@ export default function NotificacionesScreen() {
                 color={colors.textSecondary}
               />
               <Text style={[styles.emptyTitle, { color: colors.text }]}>
-                {error ?? "No tenés notificaciones"}
+                {error
+                  ? error
+                  : filtro === "TODAS"
+                    ? "No tenés notificaciones"
+                    : "No hay notificaciones en esta categoría"}
               </Text>
-              {error && (
+              {error ? (
                 <TouchableOpacity
                   onPress={() => cargar("inicial")}
                   style={[
@@ -206,77 +395,100 @@ export default function NotificacionesScreen() {
                 >
                   <Text style={styles.retryText}>Reintentar</Text>
                 </TouchableOpacity>
+              ) : (
+                filtro !== "TODAS" && (
+                  <TouchableOpacity
+                    onPress={() => setFiltro("TODAS")}
+                    style={[
+                      styles.retryButton,
+                      { backgroundColor: colors.primary },
+                    ]}
+                  >
+                    <Text style={styles.retryText}>Ver todas</Text>
+                  </TouchableOpacity>
+                )
               )}
             </View>
           }
-          renderItem={({ item }) => (
-            <TouchableOpacity
-              onPress={() => abrir(item)}
-              activeOpacity={0.7}
-              style={[
-                styles.item,
-                {
-                  backgroundColor: colors.backgroundElement,
-                  borderColor: item.leida ? "transparent" : colors.primary,
-                },
-              ]}
-            >
-              <View
+          renderItem={({ item }) => {
+            const visual = getVisualStyle(item.tipo, item.critica, isDark);
+            return (
+              <TouchableOpacity
+                onPress={() => abrir(item)}
+                activeOpacity={0.7}
                 style={[
-                  styles.iconContainer,
-                  { backgroundColor: isDark ? "#003366" : "#E8F0FE" },
+                  styles.item,
+                  {
+                    backgroundColor: colors.backgroundElement,
+                    borderColor: item.leida
+                      ? "transparent"
+                      : isDark
+                        ? "rgba(255, 138, 0, 0.45)"
+                        : "rgba(255, 138, 0, 0.35)",
+                  },
                 ]}
               >
-                <Ionicons
-                  name={ICONOS[item.tipo] ?? "notifications-outline"}
-                  size={22}
-                  color={isDark ? "#66B2FF" : "#1A73E8"}
-                />
-              </View>
-
-              <View style={styles.itemText}>
-                <View style={styles.itemTitleRow}>
-                  <Text
-                    numberOfLines={1}
-                    style={[
-                      styles.itemTitle,
-                      {
-                        color: colors.text,
-                        fontWeight: item.leida ? "600" : "800",
-                      },
-                    ]}
-                  >
-                    {item.titulo}
-                  </Text>
-                  {!item.leida && (
-                    <View
-                      style={[
-                        styles.unreadDot,
-                        { backgroundColor: colors.primary },
-                      ]}
-                    />
-                  )}
+                <View
+                  style={[styles.iconContainer, { backgroundColor: visual.bg }]}
+                >
+                  <Ionicons
+                    name={ICONOS[item.tipo] ?? "notifications-outline"}
+                    size={22}
+                    color={visual.color}
+                  />
                 </View>
 
-                <Text
-                  numberOfLines={2}
-                  style={[styles.itemBody, { color: colors.textSecondary }]}
-                >
-                  {item.cuerpo}
-                </Text>
+                <View style={styles.itemText}>
+                  <View style={styles.itemTitleRow}>
+                    <Text
+                      numberOfLines={1}
+                      style={[
+                        styles.itemTitle,
+                        {
+                          color: colors.text,
+                          fontWeight: item.leida ? "600" : "800",
+                        },
+                      ]}
+                    >
+                      {item.titulo}
+                    </Text>
+                    <Text
+                      style={[
+                        styles.itemDate,
+                        { color: colors.textSecondary },
+                      ]}
+                    >
+                      {formatearFecha(item.createdAt)}
+                    </Text>
+                    {!item.leida && (
+                      <View
+                        style={[
+                          styles.unreadDot,
+                          { backgroundColor: colors.primary },
+                        ]}
+                      />
+                    )}
+                  </View>
 
-                <Text
-                  style={[styles.itemDate, { color: colors.textSecondary }]}
-                >
-                  {formatearFecha(item.createdAt)}
-                </Text>
-              </View>
+                  <Text
+                    numberOfLines={2}
+                    style={[styles.itemBody, { color: colors.textSecondary }]}
+                  >
+                    {item.cuerpo}
+                  </Text>
+                </View>
 
-              {item.critica && (
-                <Ionicons name="alert-circle" size={18} color="#EF4444" />
-              )}
-            </TouchableOpacity>
-          )}
+                {item.critica && (
+                  <Ionicons
+                    name="alert-circle"
+                    size={18}
+                    color="#EF4444"
+                    style={{ marginLeft: 8 }}
+                  />
+                )}
+              </TouchableOpacity>
+            );
+          }}
         />
       )}
     </View>
@@ -285,29 +497,65 @@ export default function NotificacionesScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  header: {
+  toolbar: {
+    paddingTop: 10,
+    paddingBottom: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: "rgba(0,0,0,0.05)",
+  },
+  summaryRow: {
     flexDirection: "row",
     alignItems: "center",
+    justifyContent: "space-between",
     paddingHorizontal: 16,
-    paddingBottom: 16,
+    marginBottom: 10,
   },
-  backButton: {
-    width: 40,
-    height: 40,
+  summaryText: {
+    fontSize: 13,
+    fontWeight: "600",
+  },
+  markAllPill: {
+    flexDirection: "row",
     alignItems: "center",
-    justifyContent: "center",
-    marginLeft: -8,
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 14,
   },
-  title: {
-    flex: 1,
-    fontSize: 24,
-    fontWeight: "800",
-    marginLeft: 4,
+  markAllText: { fontSize: 12, fontWeight: "700" },
+  filterChipsRow: {
+    paddingHorizontal: 16,
+    gap: 8,
   },
-  markAll: { paddingHorizontal: 8, paddingVertical: 6 },
-  markAllText: { fontSize: 14, fontWeight: "700" },
-  listContent: { paddingHorizontal: 16, paddingBottom: 40 },
+  filterChip: {
+    paddingHorizontal: 13,
+    paddingVertical: 6,
+    borderRadius: 16,
+    borderWidth: 1,
+  },
+  filterChipText: {
+    fontSize: 13,
+    fontWeight: "700",
+  },
+  listContent: { paddingHorizontal: 16, paddingBottom: 40, paddingTop: 8 },
   emptyContainer: { flexGrow: 1 },
+  sectionHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginTop: 14,
+    marginBottom: 8,
+    paddingHorizontal: 4,
+  },
+  sectionHeaderTitle: {
+    fontSize: 12,
+    fontWeight: "800",
+    letterSpacing: 0.8,
+  },
+  sectionHeaderCount: {
+    fontSize: 12,
+    fontWeight: "700",
+  },
   center: {
     flex: 1,
     alignItems: "center",
@@ -332,26 +580,29 @@ const styles = StyleSheet.create({
     alignItems: "center",
     borderRadius: 16,
     borderWidth: 1,
-    padding: 14,
-    marginBottom: 10,
+    padding: 12,
+    marginBottom: 8,
   },
   iconContainer: {
-    width: 44,
-    height: 44,
-    borderRadius: 14,
+    width: 42,
+    height: 42,
+    borderRadius: 13,
     alignItems: "center",
     justifyContent: "center",
     marginRight: 12,
   },
   itemText: { flex: 1 },
-  itemTitleRow: { flexDirection: "row", alignItems: "center" },
-  itemTitle: { flex: 1, fontSize: 15 },
+  itemTitleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  itemTitle: { flex: 1, fontSize: 14 },
   unreadDot: {
     width: 8,
     height: 8,
     borderRadius: 4,
-    marginLeft: 8,
   },
-  itemBody: { fontSize: 13, marginTop: 2 },
-  itemDate: { fontSize: 12, marginTop: 6, fontWeight: "500" },
+  itemBody: { fontSize: 13, marginTop: 3, lineHeight: 18 },
+  itemDate: { fontSize: 11, fontWeight: "600" },
 });

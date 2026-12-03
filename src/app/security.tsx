@@ -1,21 +1,41 @@
 import { AdminNotice } from "@/components/AdminNotice";
-import { Colors } from "@/constants/theme";
+import { SettingsHeader } from "@/components/SettingsHeader";
+import { Ionicons } from "@/components/ui/VectorIcons";
 import { useAuth } from "@/context/AuthContext";
+import { useTheme } from "@/hooks/use-theme";
+import { useRouter } from "@/navigation/routerCompat";
+import { apiClient } from "@/utils/api";
 import { isAdmin, isCliente, isProfesional } from "@/utils/roles";
-import { Ionicons } from '@/components/ui/VectorIcons';
-import { useRouter } from '@/navigation/routerCompat';
+import { deleteToken, getToken, saveToken } from "@/utils/secureStore";
 import { useEffect, useRef, useState } from "react";
 import {
+  ActivityIndicator,
+  Alert,
   Animated,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useTheme } from "@/hooks/use-theme";
-import { useAccessibility } from "@/context/AccessibilityContext";
+
+interface SecurityPreferences {
+  twoFactor: boolean;
+  hideAddress: boolean;
+  publicProfile: boolean;
+  exactLocation: boolean;
+}
+
+const DEFAULT_SECURITY_PREFS: SecurityPreferences = {
+  twoFactor: false,
+  hideAddress: true,
+  publicProfile: true,
+  exactLocation: false,
+};
 
 const CustomSwitch = ({
   value,
@@ -74,19 +94,156 @@ const CustomSwitch = ({
 
 export default function SecurityScreen() {
   const router = useRouter();
-  const insets = useSafeAreaInsets();
   const colors = useTheme();
-  const { isDarkMode: isDark } = useAccessibility();
-  const { usuario } = useAuth();
+  const { usuario, logout } = useAuth();
 
-  const [twoFactor, setTwoFactor] = useState(false);
-  const [hideAddress, setHideAddress] = useState(true);
-  const [publicProfile, setPublicProfile] = useState(true);
-  const [exactLocation, setExactLocation] = useState(false);
+  const prefsKey = `security_prefs${usuario?.id ? `_${usuario.id}` : ""}`;
+  const [prefs, setPrefs] = useState<SecurityPreferences>(DEFAULT_SECURITY_PREFS);
+
+  // Modal Cambiar Contraseña
+  const [pwdModalVisible, setPwdModalVisible] = useState(false);
+  const [pwdStep, setPwdStep] = useState<"request" | "confirm">("request");
+  const [resetCode, setResetCode] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [pwdLoading, setPwdLoading] = useState(false);
+
+  // Modal Eliminar Cuenta
+  const [deleteModalVisible, setDeleteModalVisible] = useState(false);
+  const [deleteConfirmText, setDeleteConfirmText] = useState("");
+  const [deleteLoading, setDeleteLoading] = useState(false);
 
   const admin = isAdmin(usuario?.rol);
   const showClientPrivacy = admin || isCliente(usuario?.rol);
   const showProPrivacy = admin || isProfesional(usuario?.rol);
+
+  useEffect(() => {
+    getToken(prefsKey)
+      .then((raw) => {
+        if (!raw) return;
+        const parsed = JSON.parse(raw) as Partial<SecurityPreferences>;
+        setPrefs({ ...DEFAULT_SECURITY_PREFS, ...parsed });
+      })
+      .catch(() => {});
+  }, [prefsKey]);
+
+  const updatePref = (key: keyof SecurityPreferences, value: boolean) => {
+    setPrefs((prev) => {
+      const next = { ...prev, [key]: value };
+      saveToken(prefsKey, JSON.stringify(next)).catch(() => {});
+      return next;
+    });
+  };
+
+  const openChangePassword = () => {
+    setPwdStep("request");
+    setResetCode("");
+    setNewPassword("");
+    setConfirmPassword("");
+    setPwdModalVisible(true);
+  };
+
+  const handleRequestCode = async () => {
+    if (!usuario?.email) {
+      Alert.alert("Error", "No se encontró el correo de tu cuenta.");
+      return;
+    }
+    setPwdLoading(true);
+    try {
+      const res = await apiClient("/api/auth/forgot-password", {
+        method: "POST",
+        useToken: false,
+        body: JSON.stringify({ email: usuario.email.trim().toLowerCase() }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setPwdStep("confirm");
+      } else {
+        Alert.alert(
+          "No se pudo enviar el código",
+          data?.error || "Intentá nuevamente en unos segundos.",
+        );
+      }
+    } catch {
+      Alert.alert("Error de conexión", "No se pudo conectar con el servidor.");
+    } finally {
+      setPwdLoading(false);
+    }
+  };
+
+  const handleConfirmPasswordChange = async () => {
+    const cleanCode = resetCode.replace(/\D/g, "");
+    if (cleanCode.length !== 6) {
+      Alert.alert(
+        "Código incompleto",
+        "Ingresá el código de 6 dígitos que recibiste en tu correo.",
+      );
+      return;
+    }
+    if (newPassword.length < 8) {
+      Alert.alert(
+        "Contraseña corta",
+        "La nueva contraseña debe tener al menos 8 caracteres.",
+      );
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      Alert.alert(
+        "No coinciden",
+        "Las contraseñas ingresadas no coinciden.",
+      );
+      return;
+    }
+
+    setPwdLoading(true);
+    try {
+      const res = await apiClient("/api/auth/reset-password", {
+        method: "POST",
+        useToken: false,
+        body: JSON.stringify({
+          email: usuario?.email?.trim().toLowerCase(),
+          code: cleanCode,
+          password: newPassword,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setPwdModalVisible(false);
+        Alert.alert(
+          "Contraseña actualizada",
+          "Tu clave se actualizó correctamente.",
+        );
+      } else {
+        Alert.alert(
+          "Error",
+          data?.error || "El código es inválido o expiró.",
+        );
+      }
+    } catch {
+      Alert.alert("Error de conexión", "No se pudo conectar con el servidor.");
+    } finally {
+      setPwdLoading(false);
+    }
+  };
+
+  const handleDeleteAccount = async () => {
+    if (deleteConfirmText.trim().toUpperCase() !== "ELIMINAR") {
+      Alert.alert(
+        "Confirmación requerida",
+        'Escribí exactamente "ELIMINAR" para confirmar.',
+      );
+      return;
+    }
+    setDeleteLoading(true);
+    try {
+      await deleteToken(prefsKey);
+      await logout();
+      setDeleteModalVisible(false);
+      router.replace("/login");
+    } finally {
+      setDeleteLoading(false);
+    }
+  };
 
   const FigmaToggle = ({ title, subtitle, value, onValueChange }: any) => (
     <View style={styles.settingRow}>
@@ -107,8 +264,22 @@ export default function SecurityScreen() {
     </View>
   );
 
-  const FigmaAction = ({ title, subtitle, danger = false }: any) => (
-    <TouchableOpacity style={styles.settingRow}>
+  const FigmaAction = ({
+    title,
+    subtitle,
+    danger = false,
+    onPress,
+  }: {
+    title: string;
+    subtitle?: string;
+    danger?: boolean;
+    onPress: () => void;
+  }) => (
+    <TouchableOpacity
+      style={styles.settingRow}
+      onPress={onPress}
+      activeOpacity={0.7}
+    >
       <View style={styles.textContainer}>
         <Text
           style={[
@@ -139,24 +310,7 @@ export default function SecurityScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
-      <View style={[styles.header, { paddingTop: insets.top + 10 }]}>
-        <TouchableOpacity
-          onPress={() => router.back()}
-          style={styles.backButton}
-        >
-          <Ionicons name="arrow-back" size={24} color={colors.text} />
-        </TouchableOpacity>
-        <View style={styles.headerTitles}>
-          <Text style={[styles.headerTitle, { color: colors.text }]}>
-            Privacidad y Seguridad
-          </Text>
-          <Text
-            style={[styles.headerSubtitle, { color: colors.textSecondary }]}
-          >
-            Controla el acceso y visibilidad.
-          </Text>
-        </View>
-      </View>
+      <SettingsHeader title="Privacidad y Seguridad" />
 
       <ScrollView
         style={styles.content}
@@ -176,7 +330,8 @@ export default function SecurityScreen() {
           </View>
           <FigmaAction
             title="Cambiar Contraseña"
-            subtitle="Actualiza tu clave de acceso"
+            subtitle="Actualiza tu clave de acceso por correo"
+            onPress={openChangePassword}
           />
           <View
             style={[
@@ -187,8 +342,8 @@ export default function SecurityScreen() {
           <FigmaToggle
             title="Autenticación en 2 pasos"
             subtitle="Mayor seguridad al iniciar sesión"
-            value={twoFactor}
-            onValueChange={setTwoFactor}
+            value={prefs.twoFactor}
+            onValueChange={(v: boolean) => updatePref("twoFactor", v)}
           />
         </View>
 
@@ -206,8 +361,8 @@ export default function SecurityScreen() {
             <FigmaToggle
               title="Ocultar mi dirección exacta"
               subtitle="Solo se mostrará tu zona hasta confirmar presupuesto"
-              value={hideAddress}
-              onValueChange={setHideAddress}
+              value={prefs.hideAddress}
+              onValueChange={(v: boolean) => updatePref("hideAddress", v)}
             />
           )}
 
@@ -225,8 +380,8 @@ export default function SecurityScreen() {
               <FigmaToggle
                 title="Perfil Público"
                 subtitle="Permitir que te encuentren en búsquedas"
-                value={publicProfile}
-                onValueChange={setPublicProfile}
+                value={prefs.publicProfile}
+                onValueChange={(v: boolean) => updatePref("publicProfile", v)}
               />
               <View
                 style={[
@@ -237,8 +392,8 @@ export default function SecurityScreen() {
               <FigmaToggle
                 title="Mostrar ubicación exacta"
                 subtitle="Verán a cuántos metros estás (apagado: solo el barrio)"
-                value={exactLocation}
-                onValueChange={setExactLocation}
+                value={prefs.exactLocation}
+                onValueChange={(v: boolean) => updatePref("exactLocation", v)}
               />
             </>
           )}
@@ -257,20 +412,254 @@ export default function SecurityScreen() {
             title="Eliminar cuenta permanentemente"
             subtitle="Esta acción no se puede deshacer"
             danger={true}
+            onPress={() => {
+              setDeleteConfirmText("");
+              setDeleteModalVisible(true);
+            }}
           />
         </View>
       </ScrollView>
+
+      {/* Modal Cambiar Contraseña */}
+      <Modal
+        visible={pwdModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setPwdModalVisible(false)}
+      >
+        <KeyboardAvoidingView
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
+          style={styles.modalOverlay}
+        >
+          <View
+            style={[
+              styles.modalCard,
+              { backgroundColor: colors.backgroundElement },
+            ]}
+          >
+            <Text style={[styles.modalTitle, { color: colors.text }]}>
+              Cambiar Contraseña
+            </Text>
+            {pwdStep === "request" ? (
+              <>
+                <Text
+                  style={[styles.modalSub, { color: colors.textSecondary }]}
+                >
+                  Te enviaremos un código de verificación de 6 dígitos a{" "}
+                  <Text style={{ fontWeight: "700", color: colors.text }}>
+                    {usuario?.email || "tu correo"}
+                  </Text>{" "}
+                  para confirmar el cambio.
+                </Text>
+                <View style={styles.modalActions}>
+                  <TouchableOpacity
+                    style={[
+                      styles.modalCancelBtn,
+                      { backgroundColor: colors.backgroundSelected },
+                    ]}
+                    onPress={() => setPwdModalVisible(false)}
+                    disabled={pwdLoading}
+                  >
+                    <Text
+                      style={[styles.modalCancelText, { color: colors.text }]}
+                    >
+                      Cancelar
+                    </Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[
+                      styles.modalSaveBtn,
+                      { backgroundColor: colors.primary },
+                    ]}
+                    onPress={handleRequestCode}
+                    disabled={pwdLoading}
+                  >
+                    {pwdLoading ? (
+                      <ActivityIndicator size="small" color="#FFF" />
+                    ) : (
+                      <Text style={styles.modalSaveText}>Enviar código</Text>
+                    )}
+                  </TouchableOpacity>
+                </View>
+              </>
+            ) : (
+              <>
+                <Text
+                  style={[styles.modalSub, { color: colors.textSecondary }]}
+                >
+                  Ingresá el código enviado a {usuario?.email} y tu nueva
+                  contraseña (mínimo 8 caracteres).
+                </Text>
+                <TextInput
+                  style={[
+                    styles.input,
+                    {
+                      color: colors.text,
+                      backgroundColor: colors.background,
+                      borderColor: colors.backgroundSelected,
+                    },
+                  ]}
+                  placeholder="Código de 6 dígitos"
+                  placeholderTextColor={colors.textSecondary}
+                  value={resetCode}
+                  onChangeText={(t) =>
+                    setResetCode(t.replace(/\D/g, "").slice(0, 6))
+                  }
+                  keyboardType="numeric"
+                  maxLength={6}
+                />
+                <TextInput
+                  style={[
+                    styles.input,
+                    {
+                      color: colors.text,
+                      backgroundColor: colors.background,
+                      borderColor: colors.backgroundSelected,
+                    },
+                  ]}
+                  placeholder="Nueva contraseña"
+                  placeholderTextColor={colors.textSecondary}
+                  value={newPassword}
+                  onChangeText={setNewPassword}
+                  secureTextEntry
+                />
+                <TextInput
+                  style={[
+                    styles.input,
+                    {
+                      color: colors.text,
+                      backgroundColor: colors.background,
+                      borderColor: colors.backgroundSelected,
+                    },
+                  ]}
+                  placeholder="Confirmar contraseña"
+                  placeholderTextColor={colors.textSecondary}
+                  value={confirmPassword}
+                  onChangeText={setConfirmPassword}
+                  secureTextEntry
+                />
+                <View style={styles.modalActions}>
+                  <TouchableOpacity
+                    style={[
+                      styles.modalCancelBtn,
+                      { backgroundColor: colors.backgroundSelected },
+                    ]}
+                    onPress={() => setPwdModalVisible(false)}
+                    disabled={pwdLoading}
+                  >
+                    <Text
+                      style={[styles.modalCancelText, { color: colors.text }]}
+                    >
+                      Cancelar
+                    </Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[
+                      styles.modalSaveBtn,
+                      { backgroundColor: colors.primary },
+                    ]}
+                    onPress={handleConfirmPasswordChange}
+                    disabled={pwdLoading}
+                  >
+                    {pwdLoading ? (
+                      <ActivityIndicator size="small" color="#FFF" />
+                    ) : (
+                      <Text style={styles.modalSaveText}>Actualizar</Text>
+                    )}
+                  </TouchableOpacity>
+                </View>
+              </>
+            )}
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
+
+      {/* Modal Eliminar Cuenta */}
+      <Modal
+        visible={deleteModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setDeleteModalVisible(false)}
+      >
+        <KeyboardAvoidingView
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
+          style={styles.modalOverlay}
+        >
+          <View
+            style={[
+              styles.modalCard,
+              { backgroundColor: colors.backgroundElement },
+            ]}
+          >
+            <Text style={[styles.modalTitle, { color: "#FF3B30" }]}>
+              Eliminar cuenta
+            </Text>
+            <Text style={[styles.modalSub, { color: colors.textSecondary }]}>
+              Esta acción cerrará tu sesión y eliminará tus preferencias locales
+              del dispositivo. Escribí{" "}
+              <Text style={{ fontWeight: "800", color: colors.text }}>
+                ELIMINAR
+              </Text>{" "}
+              para continuar.
+            </Text>
+            <TextInput
+              style={[
+                styles.input,
+                {
+                  color: colors.text,
+                  backgroundColor: colors.background,
+                  borderColor: colors.backgroundSelected,
+                },
+              ]}
+              placeholder='Escribí "ELIMINAR"'
+              placeholderTextColor={colors.textSecondary}
+              value={deleteConfirmText}
+              onChangeText={setDeleteConfirmText}
+              autoCapitalize="characters"
+            />
+            <View style={styles.modalActions}>
+              <TouchableOpacity
+                style={[
+                  styles.modalCancelBtn,
+                  { backgroundColor: colors.backgroundSelected },
+                ]}
+                onPress={() => setDeleteModalVisible(false)}
+                disabled={deleteLoading}
+              >
+                <Text style={[styles.modalCancelText, { color: colors.text }]}>
+                  Cancelar
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[
+                  styles.modalSaveBtn,
+                  {
+                    backgroundColor: "#FF3B30",
+                    opacity:
+                      deleteConfirmText.trim().toUpperCase() === "ELIMINAR"
+                        ? 1
+                        : 0.5,
+                  },
+                ]}
+                onPress={handleDeleteAccount}
+                disabled={deleteLoading}
+              >
+                {deleteLoading ? (
+                  <ActivityIndicator size="small" color="#FFF" />
+                ) : (
+                  <Text style={styles.modalSaveText}>Confirmar</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  header: { paddingHorizontal: 16, paddingBottom: 16 },
-  backButton: { paddingVertical: 8, alignSelf: "flex-start" },
-  headerTitles: { marginTop: 8 },
-  headerTitle: { fontSize: 28, fontWeight: "800", marginBottom: 4 },
-  headerSubtitle: { fontSize: 15, fontWeight: "500" },
   content: { flex: 1, padding: 16 },
   card: {
     borderRadius: 20,
@@ -300,4 +689,58 @@ const styles = StyleSheet.create({
   settingTitle: { fontSize: 15, fontWeight: "700", marginBottom: 4 },
   settingSubtitle: { fontSize: 13, fontWeight: "500" },
   divider: { height: 1, marginHorizontal: 16 },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.45)",
+    justifyContent: "center",
+    padding: 20,
+  },
+  modalCard: {
+    borderRadius: 20,
+    padding: 20,
+  },
+  modalTitle: {
+    fontSize: 18,
+    fontWeight: "800",
+    marginBottom: 6,
+  },
+  modalSub: {
+    fontSize: 14,
+    lineHeight: 20,
+    marginBottom: 16,
+  },
+  input: {
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    fontSize: 15,
+    marginBottom: 12,
+  },
+  modalActions: {
+    flexDirection: "row",
+    justifyContent: "flex-end",
+    alignItems: "center",
+    gap: 10,
+    marginTop: 8,
+  },
+  modalCancelBtn: {
+    paddingVertical: 10,
+    paddingHorizontal: 16,
+    borderRadius: 12,
+  },
+  modalCancelText: {
+    fontWeight: "700",
+    fontSize: 14,
+  },
+  modalSaveBtn: {
+    paddingVertical: 10,
+    paddingHorizontal: 18,
+    borderRadius: 12,
+  },
+  modalSaveText: {
+    color: "#FFFFFF",
+    fontWeight: "700",
+    fontSize: 14,
+  },
 });

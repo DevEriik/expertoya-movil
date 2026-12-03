@@ -67,6 +67,8 @@ export function HeroIA() {
             styles.badgeText,
             { color: colors.secondary, fontSize: scaleFont(13) },
           ]}
+          numberOfLines={1}
+          adjustsFontSizeToFit
         >
           Búsqueda con Inteligencia Artificial
         </Text>
@@ -161,7 +163,6 @@ export function HeroIA() {
                   borderWidth: isListening ? 1 : 0,
                 },
                 voiceDictation && {
-                  padding: 14,
                   backgroundColor: colors.backgroundSelected,
                 },
               ]}
@@ -234,6 +235,7 @@ export function HeroIA() {
             disabled={isLoading}
             accessible={true}
             accessibilityRole="button"
+            accessibilityLabel="Preguntar a la IA"
           >
             <MaterialCommunityIcons
               name="magic-staff"
@@ -245,9 +247,11 @@ export function HeroIA() {
                 styles.aiButtonText,
                 {
                   color: isDarkMode ? "#121826" : "#FFFFFF",
-                  fontSize: scaleFont(14),
+                  fontSize: scaleFont(15),
                 },
               ]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
             >
               Preguntar a la IA
             </Text>
@@ -265,7 +269,8 @@ const styles = StyleSheet.create({
   card: {
     width: "100%",
     borderRadius: 32,
-    padding: 24,
+    paddingHorizontal: 20,
+    paddingVertical: 24,
     alignItems: "center",
     marginBottom: 28,
     shadowColor: "#000",
@@ -277,11 +282,12 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     paddingVertical: 8,
-    paddingHorizontal: 16,
+    paddingHorizontal: 14,
     borderRadius: 20,
-    marginBottom: 28,
+    marginBottom: 24,
+    maxWidth: "100%",
   },
-  badgeText: { fontWeight: "700", marginLeft: 8 },
+  badgeText: { fontWeight: "700", marginLeft: 8, flexShrink: 1 },
   mainTitle: {
     fontWeight: "800",
     textAlign: "center",
@@ -317,28 +323,33 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   toolsRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
+    flexDirection: "column",
+    gap: 10,
     paddingHorizontal: 4,
     paddingBottom: 4,
   },
-  iconGroup: { flexDirection: "row", alignItems: "center" },
+  iconGroup: {
+    width: "100%",
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 10,
+  },
   iconButton: {
-    padding: 10,
-    borderRadius: 20,
-    marginRight: 8,
+    flex: 1,
+    height: 46,
+    borderRadius: 14,
     alignItems: "center",
     justifyContent: "center",
   },
   aiButton: {
+    width: "100%",
     flexDirection: "row",
     borderRadius: 16,
-    paddingVertical: 12,
-    paddingHorizontal: 12,
+    paddingVertical: 13,
+    paddingHorizontal: 16,
     justifyContent: "center",
     alignItems: "center",
-    flexShrink: 1,
   },
-  aiButtonText: { fontWeight: "700", marginLeft: 6, flexShrink: 1 },
+  aiButtonText: { fontWeight: "700", marginLeft: 8 },
 });

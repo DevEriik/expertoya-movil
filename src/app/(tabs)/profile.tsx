@@ -4,7 +4,10 @@ import { useTheme } from "@/hooks/use-theme";
 import { getRoleLabel, isAdmin } from "@/utils/roles";
 import { Ionicons } from '@/components/ui/VectorIcons';
 import { useRouter } from '@/navigation/routerCompat';
+import { useState } from "react";
 import {
+  ActivityIndicator,
+  Modal,
   ScrollView,
   StyleSheet,
   Text,
@@ -19,10 +22,18 @@ export default function SettingsScreen() {
   const insets = useSafeAreaInsets();
   const colors = useTheme();
   const { isDarkMode: isDark } = useAccessibility();
+  const [logoutModalVisible, setLogoutModalVisible] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
 
   const handleLogout = async () => {
-    await logout();
-    router.replace("/login");
+    setLoggingOut(true);
+    try {
+      await logout();
+      setLogoutModalVisible(false);
+      router.replace("/login");
+    } finally {
+      setLoggingOut(false);
+    }
   };
 
   const admin = isAdmin(usuario?.rol);
@@ -344,17 +355,134 @@ export default function SettingsScreen() {
           </View>
           <Ionicons name="chevron-forward" size={20} color="#FF8A00" />
         </TouchableOpacity>
-      </View>
 
-      <TouchableOpacity style={styles.logoutButton} onPress={handleLogout}>
-        <Text style={styles.logoutText}>Cerrar Sesión</Text>
-      </TouchableOpacity>
+        <View
+          style={[
+            styles.divider,
+            { backgroundColor: isDark ? "#333" : "#F0F0F0" },
+          ]}
+        />
+
+        {/* Logout */}
+        <TouchableOpacity
+          style={styles.listItem}
+          onPress={() => setLogoutModalVisible(true)}
+        >
+          <View
+            style={[
+              styles.iconContainer,
+              { backgroundColor: isDark ? "#3D181A" : "#FCE8E6" },
+            ]}
+          >
+            <Ionicons
+              name="log-out-outline"
+              size={24}
+              color={isDark ? "#FF6B6B" : "#D93025"}
+            />
+          </View>
+          <View style={styles.itemTextContainer}>
+            <Text
+              style={[
+                styles.itemTitle,
+                { color: isDark ? "#FF6B6B" : "#D93025" },
+              ]}
+            >
+              Cerrar Sesión
+            </Text>
+            <Text style={[styles.itemSubtitle, { color: "#8A92A6" }]}>
+              Finalizar sesión en este dispositivo
+            </Text>
+          </View>
+          <Ionicons
+            name="chevron-forward"
+            size={20}
+            color={isDark ? "#555" : "#C4C4C4"}
+          />
+        </TouchableOpacity>
+      </View>
 
       <Text
         style={[styles.versionText, { color: isDark ? "#555" : "#C4C4C4" }]}
       >
         EXPERTOYA! VERSIÓN 1.0.0
       </Text>
+
+      <Modal
+        visible={logoutModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => !loggingOut && setLogoutModalVisible(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View
+            style={[
+              styles.modalCard,
+              { backgroundColor: colors.backgroundElement },
+            ]}
+          >
+            <View
+              style={[
+                styles.modalIconBubble,
+                { backgroundColor: isDark ? "#3D181A" : "#FCE8E6" },
+              ]}
+            >
+              <Ionicons
+                name="log-out-outline"
+                size={28}
+                color={isDark ? "#FF6B6B" : "#D93025"}
+              />
+            </View>
+            <Text
+              style={[
+                styles.modalTitle,
+                { color: isDark ? "#FFFFFF" : "#1A237E" },
+              ]}
+            >
+              ¿Cerrar sesión?
+            </Text>
+            <Text style={[styles.modalMessage, { color: "#8A92A6" }]}>
+              Tendrás que volver a ingresar con tu correo y contraseña para
+              acceder a tu cuenta.
+            </Text>
+
+            <View style={styles.modalActions}>
+              <TouchableOpacity
+                style={[
+                  styles.modalCancelBtn,
+                  { backgroundColor: colors.backgroundSelected },
+                ]}
+                onPress={() => setLogoutModalVisible(false)}
+                disabled={loggingOut}
+                activeOpacity={0.75}
+              >
+                <Text
+                  style={[
+                    styles.modalCancelText,
+                    { color: isDark ? "#FFFFFF" : "#1A237E" },
+                  ]}
+                >
+                  Cancelar
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[
+                  styles.modalConfirmBtn,
+                  { backgroundColor: isDark ? "#D93025" : "#D93025" },
+                ]}
+                onPress={handleLogout}
+                disabled={loggingOut}
+                activeOpacity={0.8}
+              >
+                {loggingOut ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <Text style={styles.modalConfirmText}>Cerrar Sesión</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </ScrollView>
   );
 }
@@ -417,17 +545,6 @@ const styles = StyleSheet.create({
     height: 1,
     marginLeft: 80,
   },
-  logoutButton: {
-    alignSelf: "center",
-    paddingVertical: 12,
-    paddingHorizontal: 32,
-    marginBottom: 24,
-  },
-  logoutText: {
-    color: "#FF3B30",
-    fontSize: 18,
-    fontWeight: "700",
-  },
   versionText: {
     textAlign: "center",
     fontSize: 12,
@@ -448,5 +565,72 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: "700",
     letterSpacing: 0.5,
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.45)",
+    justifyContent: "center",
+    alignItems: "center",
+    padding: 24,
+  },
+  modalCard: {
+    width: "100%",
+    maxWidth: 360,
+    borderRadius: 24,
+    padding: 24,
+    alignItems: "center",
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.15,
+    shadowRadius: 16,
+    elevation: 6,
+  },
+  modalIconBubble: {
+    width: 56,
+    height: 56,
+    borderRadius: 20,
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 14,
+  },
+  modalTitle: {
+    fontSize: 20,
+    fontWeight: "800",
+    marginBottom: 8,
+    textAlign: "center",
+  },
+  modalMessage: {
+    fontSize: 14,
+    lineHeight: 20,
+    textAlign: "center",
+    marginBottom: 22,
+  },
+  modalActions: {
+    flexDirection: "row",
+    width: "100%",
+    gap: 12,
+  },
+  modalCancelBtn: {
+    flex: 1,
+    paddingVertical: 13,
+    borderRadius: 14,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  modalCancelText: {
+    fontSize: 15,
+    fontWeight: "700",
+  },
+  modalConfirmBtn: {
+    flex: 1,
+    paddingVertical: 13,
+    borderRadius: 14,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  modalConfirmText: {
+    color: "#FFFFFF",
+    fontSize: 15,
+    fontWeight: "700",
   },
 });
