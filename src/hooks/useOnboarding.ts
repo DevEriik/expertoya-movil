@@ -219,6 +219,14 @@ export const useOnboarding = () => {
         dispatch({ type: 'SET_CUIT', payload: cuit });
     };
 
+    const setLocation = (payload: {
+        domicilio?: string;
+        latitud?: number | null;
+        longitud?: number | null;
+    }) => {
+        dispatch({ type: 'SET_LOCATION', payload });
+    };
+
     const handleNextStep = () => {
         if (!canAdvance) return;
         if (state.currentStep < 3) {
@@ -237,6 +245,7 @@ export const useOnboarding = () => {
         canAdvance,
         tradesCatalog: TRADES_CATALOG_MOCK,
         setCuit,
+        setLocation,
         pickDocument,
         pickDocumentFile,
         removeDocument,

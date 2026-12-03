@@ -1,9 +1,11 @@
 import { PermissionsAndroid, Platform } from 'react-native';
 import notifee, {
+  AndroidCategory,
   AndroidImportance as NotifeeImportance,
   AuthorizationStatus,
   EventType,
 } from '@notifee/react-native';
+import { getSonidoActivo } from './notificationPreferences';
 
 export const AndroidImportance = {
   UNKNOWN: 0,
@@ -50,7 +52,8 @@ export const addNotificationResponseReceivedListener = (
   listener: (response: NotificationResponse) => void,
 ): Subscription => {
   if (Platform.OS === 'web') return { remove: () => { } };
-  const unsubscribe = notifee.onForegroundEvent(({ type, detail }) => {
+
+  const unsubNotifee = notifee.onForegroundEvent(({ type, detail }) => {
     if (type === EventType.PRESS && detail.notification) {
       listener({
         notification: {
@@ -62,22 +65,62 @@ export const addNotificationResponseReceivedListener = (
       });
     }
   });
-  return { remove: unsubscribe };
+
+  let unsubFcm = () => { };
+  try {
+    const { getMessaging, onNotificationOpenedApp } = require('@react-native-firebase/messaging');
+    unsubFcm = onNotificationOpenedApp(getMessaging(), (remoteMessage: any) => {
+      if (!remoteMessage) return;
+      listener({
+        notification: {
+          request: {
+            identifier: remoteMessage.messageId || String(Date.now()),
+            content: { data: remoteMessage.data || {} },
+          },
+        },
+      });
+    });
+  } catch {
+    // Firebase messaging no disponible en este entorno
+  }
+
+  return {
+    remove: () => {
+      unsubNotifee();
+      unsubFcm();
+    },
+  };
 };
 
 export const getLastNotificationResponseAsync = async (): Promise<NotificationResponse | null> => {
   if (Platform.OS === 'web') return null;
   try {
     const initial = await notifee.getInitialNotification();
-    if (!initial?.notification) return null;
-    return {
-      notification: {
-        request: {
-          identifier: initial.notification.id || String(Date.now()),
-          content: { data: initial.notification.data || {} },
+    if (initial?.notification) {
+      return {
+        notification: {
+          request: {
+            identifier: initial.notification.id || String(Date.now()),
+            content: { data: initial.notification.data || {} },
+          },
         },
-      },
-    };
+      };
+    }
+
+    const { getMessaging, getInitialNotification } = require('@react-native-firebase/messaging');
+    const fcmInitial = await getInitialNotification(getMessaging());
+    if (fcmInitial) {
+      return {
+        notification: {
+          request: {
+            identifier: fcmInitial.messageId || String(Date.now()),
+            content: { data: fcmInitial.data || {} },
+          },
+        },
+      };
+    }
+
+    return null;
   } catch {
     return null;
   }
@@ -98,8 +141,11 @@ export const addNotificationReceivedListener = (
         const body = remoteMessage?.notification?.body || data.body;
 
         if (title || body) {
-          const isCritical = data.critica === 'true' || data.type === 'LLAMADA_ENTRANTE';
+          const isCall = data.type === 'LLAMADA_ENTRANTE' || data.tipo === 'LLAMADA_ENTRANTE';
+          const isCritical = isCall || data.critica === 'true';
+          const sonidoActivo = await getSonidoActivo().catch(() => true);
           await notifee.displayNotification({
+            id: remoteMessage?.messageId || String(Date.now()),
             title: title || 'ExpertoYa',
             body: body || '',
             data,
@@ -107,8 +153,13 @@ export const addNotificationReceivedListener = (
               channelId: isCritical ? 'critical' : 'default',
               importance: isCritical
                 ? NotifeeImportance.HIGH
-                : NotifeeImportance.DEFAULT,
-              pressAction: { id: 'default' },
+                : NotifeeImportance.HIGH,
+              sound: sonidoActivo ? 'default' : undefined,
+              vibrationPattern: isCritical
+                ? [100, 500, 250, 500]
+                : [100, 250, 250, 250],
+              ...(isCall ? { category: AndroidCategory.CALL } : {}),
+              pressAction: { id: 'default', launchActivity: 'default' },
             },
           });
         }
@@ -130,8 +181,8 @@ export const addPushTokenListener = (
 ): Subscription => {
   if (Platform.OS === 'web') return { remove: () => { } };
   try {
-    const messaging = require('@react-native-firebase/messaging').default;
-    const unsubscribe = messaging().onTokenRefresh((token: string) => {
+    const { getMessaging, onTokenRefresh } = require('@react-native-firebase/messaging');
+    const unsubscribe = onTokenRefresh(getMessaging(), (token: string) => {
       listener({ data: token, type: 'fcm' });
     });
     return { remove: unsubscribe };

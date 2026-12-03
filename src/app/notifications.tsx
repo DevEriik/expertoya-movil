@@ -1,10 +1,15 @@
 import { AdminNotice } from "@/components/AdminNotice";
-import { useAccessibility } from "@/context/AccessibilityContext";
+import { SettingsHeader } from "@/components/SettingsHeader";
 import { useAuth } from "@/context/AuthContext";
 import { useTheme } from "@/hooks/use-theme";
+import { apiClient } from "@/utils/api";
 import {
+  DEFAULT_CHANNEL_PREFERENCES,
+  getNotificationChannelPreferences,
   getSonidoActivo,
+  saveNotificationChannelPreferences,
   setSonidoActivo,
+  type NotificationChannelPreferences,
 } from "@/utils/notificationPreferences";
 import {
   getNotificationPermissionInfo,
@@ -18,7 +23,7 @@ import {
 } from "@/utils/pushNotifications";
 import { isAdmin, isCliente, isProfesional } from "@/utils/roles";
 import { Ionicons } from '@/components/ui/VectorIcons';
-import { useFocusEffect, useRouter } from '@/navigation/routerCompat';
+import { useFocusEffect } from '@/navigation/routerCompat';
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -30,7 +35,6 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 const CustomSwitch = ({
   value,
@@ -88,18 +92,11 @@ const CustomSwitch = ({
 };
 
 export default function NotificationsScreen() {
-  const router = useRouter();
-  const insets = useSafeAreaInsets();
   const colors = useTheme();
-  const { isDarkMode: isDark } = useAccessibility();
   const { usuario } = useAuth();
 
-  const [messages, setMessages] = useState(true);
-  const [escrowAlerts, setEscrowAlerts] = useState(true);
-  const [marketing, setMarketing] = useState(false);
-  const [newRequests, setNewRequests] = useState(true);
-  const [quotesReceived, setQuotesReceived] = useState(true);
-  const [jobStatus, setJobStatus] = useState(true);
+  const [channelPrefs, setChannelPrefs] =
+    useState<NotificationChannelPreferences>(DEFAULT_CHANNEL_PREFERENCES);
   const [sonidoActivo, setSonidoActivoState] = useState(true);
   const [notificationPermission, setNotificationPermission] =
     useState<NotificationPermissionInfo | null>(null);
@@ -153,7 +150,25 @@ export default function NotificationsScreen() {
       .catch((error) => {
         console.warn("No se pudo leer la preferencia de sonido:", error);
       });
+    getNotificationChannelPreferences()
+      .then((prefs) => setChannelPrefs(prefs))
+      .catch((error) => {
+        console.warn("No se pudieron leer las preferencias de canales:", error);
+      });
   }, []);
+
+  const updateChannelPref = (
+    key: keyof NotificationChannelPreferences,
+    valor: boolean,
+  ) => {
+    setChannelPrefs((prev) => {
+      const next = { ...prev, [key]: valor };
+      saveNotificationChannelPreferences(next).catch((err) => {
+        console.warn("No se pudo guardar preferencia de canal:", err);
+      });
+      return next;
+    });
+  };
 
   const permissionGranted = notificationPermission?.state === "granted";
   const permissionDenied = notificationPermission?.state === "denied";
@@ -209,6 +224,13 @@ export default function NotificationsScreen() {
       console.warn("No se pudo guardar la preferencia de sonido:", error);
       setSonidoActivoState(!valor);
     });
+
+    apiClient("/api/usuarios/me/preferencias", {
+      method: "PATCH",
+      body: JSON.stringify({ sonidoActivo: valor }),
+    }).catch((error) => {
+      console.warn("No se pudo sincronizar sonidoActivo con el servidor:", error);
+    });
   };
 
   const workTitle = admin
@@ -248,24 +270,7 @@ export default function NotificationsScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
-      <View style={[styles.header, { paddingTop: insets.top + 10 }]}>
-        <TouchableOpacity
-          onPress={() => router.back()}
-          style={styles.backButton}
-        >
-          <Ionicons name="arrow-back" size={24} color={colors.text} />
-        </TouchableOpacity>
-        <View style={styles.headerTitles}>
-          <Text style={[styles.headerTitle, { color: colors.text }]}>
-            Notificaciones
-          </Text>
-          <Text
-            style={[styles.headerSubtitle, { color: colors.textSecondary }]}
-          >
-            Gestiona tus alertas y avisos.
-          </Text>
-        </View>
-      </View>
+      <SettingsHeader title="Notificaciones" />
 
       <ScrollView
         style={styles.content}
@@ -451,8 +456,10 @@ export default function NotificationsScreen() {
               <FigmaToggle
                 title="Nuevas Solicitudes"
                 subtitle="Cuando un cliente te pide presupuesto"
-                value={newRequests}
-                onValueChange={setNewRequests}
+                value={channelPrefs.newRequests}
+                onValueChange={(v: boolean) =>
+                  updateChannelPref("newRequests", v)
+                }
               />
               <View
                 style={[
@@ -468,8 +475,10 @@ export default function NotificationsScreen() {
               <FigmaToggle
                 title="Presupuestos Recibidos"
                 subtitle="Cuando un experto te envía un precio"
-                value={quotesReceived}
-                onValueChange={setQuotesReceived}
+                value={channelPrefs.quotesReceived}
+                onValueChange={(v: boolean) =>
+                  updateChannelPref("quotesReceived", v)
+                }
               />
               <View
                 style={[
@@ -480,8 +489,8 @@ export default function NotificationsScreen() {
               <FigmaToggle
                 title="Estado del Trabajo"
                 subtitle="Alertas de inicio y finalización del servicio"
-                value={jobStatus}
-                onValueChange={setJobStatus}
+                value={channelPrefs.jobStatus}
+                onValueChange={(v: boolean) => updateChannelPref("jobStatus", v)}
               />
               <View
                 style={[
@@ -495,8 +504,8 @@ export default function NotificationsScreen() {
           <FigmaToggle
             title={messageTitle}
             subtitle="Nuevos mensajes en el chat interno"
-            value={messages}
-            onValueChange={setMessages}
+            value={channelPrefs.messages}
+            onValueChange={(v: boolean) => updateChannelPref("messages", v)}
           />
         </View>
 
@@ -516,8 +525,8 @@ export default function NotificationsScreen() {
           <FigmaToggle
             title="Actualizaciones de Pagos"
             subtitle={escrowSubtitle}
-            value={escrowAlerts}
-            onValueChange={setEscrowAlerts}
+            value={channelPrefs.escrowAlerts}
+            onValueChange={(v: boolean) => updateChannelPref("escrowAlerts", v)}
           />
         </View>
 
@@ -537,8 +546,8 @@ export default function NotificationsScreen() {
           <FigmaToggle
             title="Novedades y Promociones"
             subtitle="Correos sobre actualizaciones de ExpertoYa"
-            value={marketing}
-            onValueChange={setMarketing}
+            value={channelPrefs.marketing}
+            onValueChange={(v: boolean) => updateChannelPref("marketing", v)}
           />
         </View>
       </ScrollView>
@@ -548,11 +557,6 @@ export default function NotificationsScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  header: { paddingHorizontal: 16, paddingBottom: 16 },
-  backButton: { paddingVertical: 8, alignSelf: "flex-start" },
-  headerTitles: { marginTop: 8 },
-  headerTitle: { fontSize: 28, fontWeight: "800", marginBottom: 4 },
-  headerSubtitle: { fontSize: 15, fontWeight: "500" },
   content: { flex: 1, padding: 16 },
   card: {
     borderRadius: 20,

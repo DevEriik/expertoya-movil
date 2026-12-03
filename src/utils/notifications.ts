@@ -21,7 +21,9 @@ export function setupNotificationChannels(): Promise<void> {
         {
           name: "Notificaciones",
           importance: Notifications.AndroidImportance.HIGH,
-          vibrationPattern: [0, 250, 250, 250],
+          sound: "default",
+          enableVibrate: true,
+          vibrationPattern: [100, 250, 250, 250],
           lightColor: "#208AEF",
           showBadge: true,
         },
@@ -30,9 +32,11 @@ export function setupNotificationChannels(): Promise<void> {
       await Notifications.setNotificationChannelAsync(
         NOTIFICATION_CHANNELS.critical,
         {
-          name: "Notificaciones críticas",
+          name: "Notificaciones críticas y llamadas",
           importance: Notifications.AndroidImportance.MAX,
-          vibrationPattern: [0, 500, 250, 500],
+          sound: "default",
+          enableVibrate: true,
+          vibrationPattern: [100, 500, 250, 500],
           lightColor: "#208AEF",
           showBadge: true,
         },

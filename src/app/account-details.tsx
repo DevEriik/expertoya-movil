@@ -1,8 +1,12 @@
+import ConfirmDeleteModal from "@/components/ConfirmDeleteModal";
 import ServiceCard from "@/components/ServiceCard";
 import ServiceDetailModal from "@/components/ServiceDetailModal";
-import ConfirmDeleteModal from "@/components/ConfirmDeleteModal";
-import { Colors } from "@/constants/theme";
+import { SettingsHeader } from "@/components/SettingsHeader";
+import { Ionicons } from "@/components/ui/VectorIcons";
+import { useAccessibility } from "@/context/AccessibilityContext";
 import { useAuth } from "@/context/AuthContext";
+import { useTheme } from "@/hooks/use-theme";
+import { useFocusEffect, useRouter } from "@/navigation/routerCompat";
 import { ServicioPublicadoItem } from "@/types/service";
 import { apiClient } from "@/utils/api";
 import { isProfesional } from "@/utils/roles";
@@ -12,8 +16,6 @@ import {
   MAX_ACTIVE_SERVICES,
   toggleServiceStatus,
 } from "@/utils/servicesStorage";
-import { Ionicons } from '@/components/ui/VectorIcons';
-import { useFocusEffect, useRouter } from '@/navigation/routerCompat';
 import { useCallback, useEffect, useState } from "react";
 import {
   Alert,
@@ -27,8 +29,6 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useTheme } from "@/hooks/use-theme";
-import { useAccessibility } from "@/context/AccessibilityContext";
 
 export default function AccountDetailsScreen() {
   const colors = useTheme();
@@ -44,8 +44,7 @@ export default function AccountDetailsScreen() {
     useState<ServicioPublicadoItem | null>(null);
   const [isDeletingService, setIsDeletingService] = useState(false);
   const [avatarError, setAvatarError] = useState(false);
-const [solicitudesCount, setSolicitudesCount] = useState(0);
-
+  const [solicitudesCount, setSolicitudesCount] = useState(0);
 
   const [profile, setProfile] = useState({
     nombre: usuario?.nombre || "Usuario",
@@ -89,7 +88,7 @@ const [solicitudesCount, setSolicitudesCount] = useState(0);
           console.log("Error al cargar el perfil.");
         }
       };
-    
+
       const fetchSolicitudesCount = async () => {
         try {
           const res = await apiClient("/api/solicitudes/recibidas");
@@ -105,7 +104,7 @@ const [solicitudesCount, setSolicitudesCount] = useState(0);
           console.log("Error al cargar contador de solicitudes:", e);
         }
       };
-      
+
       const loadServices = async () => {
         try {
           const list = await getServices();
@@ -115,13 +114,12 @@ const [solicitudesCount, setSolicitudesCount] = useState(0);
         }
       };
 
-      
       fetchProfile();
       loadServices();
-      fetchSolicitudesCount(); 
+      fetchSolicitudesCount();
     }, [usuario]),
   );
-  
+
   useEffect(() => {
     const sub = DeviceEventEmitter.addListener("servicesChanged", async () => {
       const list = await getServices();
@@ -178,32 +176,7 @@ const [solicitudesCount, setSolicitudesCount] = useState(0);
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
-      <View
-        style={[
-          styles.header,
-          {
-            paddingTop: insets.top + 10,
-            backgroundColor: colors.backgroundElement,
-          },
-        ]}
-      >
-        <TouchableOpacity
-          onPress={() => {
-            if (router.canGoBack()) {
-              router.back();
-            } else {
-              router.replace("/(tabs)/profile");
-            }
-          }}
-          style={styles.backButton}
-        >
-          <Ionicons name="arrow-back" size={24} color={colors.text} />
-        </TouchableOpacity>
-        <Text style={[styles.headerTitle, { color: colors.text }]}>
-          Detalles de la Cuenta
-        </Text>
-        <View style={{ width: 24 }} />
-      </View>
+      <SettingsHeader title="Detalles de la Cuenta" />
 
       <FlatList
         data={isAprobado ? services : []}
@@ -444,7 +417,7 @@ const [solicitudesCount, setSolicitudesCount] = useState(0);
                   subtitle="Visualiza el estado de los servicios que has solicitado a los profesionales."
                   iconColor={(colors as any).info || "#1A73E8"}
                   buttonText="Ver Mis Solicitudes"
-                
+
                   onPress={() => router.push("/mis-solicitudes")}
                 />
 
@@ -507,29 +480,30 @@ const [solicitudesCount, setSolicitudesCount] = useState(0);
 
                 <TouchableOpacity
                   style={{
-                    backgroundColor: colors.backgroundElement, 
+                    backgroundColor: colors.backgroundElement,
                     borderRadius: 12,
                     borderWidth: 1,
                     borderColor: colors.backgroundSelected || "#334155",
                     flexDirection: "row",
-                    alignItems: "center",
+                    alignItems: "flex-start",
                     padding: 16,
-                    marginTop: 12, 
-                    marginBottom: 16, 
+                    marginTop: 12,
+                    marginBottom: 16,
+                    gap: 12,
                   }}
                   onPress={() => router.push("/solicitudes" as any)}
                   activeOpacity={0.85}
                 >
-                
                   <View
                     style={{
                       width: 40,
                       height: 40,
                       borderRadius: 10,
-                      backgroundColor: "rgba(255, 183, 77, 0.15)", 
+                      backgroundColor: "rgba(255, 183, 77, 0.15)",
                       justifyContent: "center",
                       alignItems: "center",
-                      marginRight: 12,
+                      flexShrink: 0,
+                      marginTop: 2,
                     }}
                   >
                     <Ionicons
@@ -539,7 +513,6 @@ const [solicitudesCount, setSolicitudesCount] = useState(0);
                     />
                   </View>
 
-                  {/* Títulos descriptivos */}
                   <View style={{ flex: 1 }}>
                     <Text
                       style={{
@@ -555,41 +528,42 @@ const [solicitudesCount, setSolicitudesCount] = useState(0);
                         color: colors.textSecondary,
                         fontSize: 12,
                         marginTop: 2,
+                        marginBottom: 10,
                       }}
                     >
                       Gestiona propuestas y clientes
                     </Text>
-                  </View>
 
-                  {/* contador dinamico */}
-                  <View
-                    style={{
-                      backgroundColor: "rgba(251, 191, 36, 0.15)",
-                      paddingHorizontal: 12,
-                      paddingVertical: 6,
-                      borderRadius: 20,
-                      borderWidth: 1,
-                      borderColor: "rgba(251, 191, 36, 0.4)",
-                      flexDirection: "row",
-                      alignItems: "center",
-                      gap: 4,
-                    }}
-                  >
-                    <Ionicons
-                      name="notifications-outline"
-                      size={13}
-                      color="#FBBF24"
-                    />
-                    <Text
+                    <View
                       style={{
-                        color: "#FBBF24",
-                        fontSize: 12,
-                        fontWeight: "bold",
+                        alignSelf: "flex-start",
+                        backgroundColor: "rgba(251, 191, 36, 0.15)",
+                        paddingHorizontal: 12,
+                        paddingVertical: 6,
+                        borderRadius: 20,
+                        borderWidth: 1,
+                        borderColor: "rgba(251, 191, 36, 0.4)",
+                        flexDirection: "row",
+                        alignItems: "center",
+                        gap: 6,
                       }}
                     >
-                      {solicitudesCount}{" "}
-                      {solicitudesCount === 1 ? "nueva" : "nuevas"}
-                    </Text>
+                      <Ionicons
+                        name="notifications-outline"
+                        size={13}
+                        color="#FBBF24"
+                      />
+                      <Text
+                        style={{
+                          color: "#FBBF24",
+                          fontSize: 12,
+                          fontWeight: "bold",
+                        }}
+                      >
+                        {solicitudesCount}{" "}
+                        {solicitudesCount === 1 ? "nueva" : "nuevas"}
+                      </Text>
+                    </View>
                   </View>
                 </TouchableOpacity>
 
@@ -764,17 +738,6 @@ const [solicitudesCount, setSolicitudesCount] = useState(0);
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 16,
-    paddingBottom: 16,
-    borderBottomWidth: 1,
-    borderBottomColor: "rgba(0,0,0,0.05)",
-  },
-  backButton: { paddingVertical: 8, alignSelf: "flex-start" },
-  headerTitle: { fontSize: 18, fontWeight: "700" },
 
   card: {
     borderRadius: 20,

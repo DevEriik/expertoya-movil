@@ -23,6 +23,24 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+export interface HorarioAtencionItem {
+  id?: string;
+  dia_semana: number;
+  hora_inicio: string;
+  hora_fin: string;
+}
+
+const DIAS_NOMBRES: Record<number, string> = {
+  0: "Domingo",
+  1: "Lunes",
+  2: "Martes",
+  3: "Miércoles",
+  4: "Jueves",
+  5: "Viernes",
+  6: "Sábado",
+  7: "Domingo",
+};
+
 interface ProfilePreviewModalProps {
   visible: boolean;
   onClose: () => void;
@@ -41,6 +59,7 @@ interface ProfilePreviewModalProps {
   totalReviews?: number;
   servicios?: ServicioPublicadoItem[];
   aniosExperiencia?: string;
+  horarios?: HorarioAtencionItem[];
   profesionalId?: string;
 }
 
@@ -62,6 +81,7 @@ export default function ProfilePreviewModal({
   totalReviews = 310,
   servicios,
   aniosExperiencia,
+  horarios,
   profesionalId = "",
 }: ProfilePreviewModalProps) {
   const insets = useSafeAreaInsets();
@@ -109,6 +129,51 @@ export default function ProfilePreviewModal({
   const [replyingReviewId, setReplyingReviewId] = useState<string | null>(null);
   const [replyText, setReplyText] = useState<string>("");
   const [sendingReply, setSendingReply] = useState<boolean>(false);
+
+  const [fetchedBio, setFetchedBio] = useState<string | undefined>(undefined);
+  const [fetchedExp, setFetchedExp] = useState<string | undefined>(undefined);
+  const [fetchedHorarios, setFetchedHorarios] = useState<HorarioAtencionItem[] | undefined>(undefined);
+
+  useEffect(() => {
+    if (!visible || !profesionalId || isCliente || onConfirmSave) {
+      setFetchedBio(undefined);
+      setFetchedExp(undefined);
+      setFetchedHorarios(undefined);
+      return;
+    }
+
+    let cancelled = false;
+    const fetchPublicProfile = async () => {
+      try {
+        const res = await apiClient(`/api/professionals/public/${profesionalId}`);
+        if (res.ok && !cancelled) {
+          const data = await res.json();
+          if (typeof data.descripcion_perfil === "string") {
+            setFetchedBio(data.descripcion_perfil);
+          }
+          const exp = data.experiencia ?? data.anios_experiencia;
+          if (exp !== undefined && exp !== null) {
+            setFetchedExp(String(exp));
+          }
+          const h = data.horarios || data.disponibilidades;
+          if (Array.isArray(h)) {
+            setFetchedHorarios(h);
+          }
+        }
+      } catch (e) {
+        console.error("Error al cargar detalle público del profesional:", e);
+      }
+    };
+
+    fetchPublicProfile();
+    return () => {
+      cancelled = true;
+    };
+  }, [visible, profesionalId, isCliente, onConfirmSave]);
+
+  const effectiveBio = onConfirmSave ? bio : (fetchedBio !== undefined ? fetchedBio : bio);
+  const effectiveExp = onConfirmSave ? aniosExperiencia : (fetchedExp !== undefined ? fetchedExp : aniosExperiencia);
+  const effectiveHorarios = (onConfirmSave ? horarios : (fetchedHorarios !== undefined ? fetchedHorarios : horarios)) || [];
 
   useEffect(() => {
     if (!visible || !profesionalId || isCliente) return;
@@ -581,23 +646,108 @@ export default function ProfilePreviewModal({
             <Text
               style={[
                 styles.bioText,
-                { color: isDark ? "#CBD5E1" : "#475569" },
+                {
+                  color: effectiveBio?.trim()
+                    ? isDark
+                      ? "#CBD5E1"
+                      : "#475569"
+                    : isDark
+                      ? "#94A3B8"
+                      : "#64748B",
+                  fontStyle: effectiveBio?.trim() ? "normal" : "italic",
+                },
               ]}
             >
-              {bio?.trim() ||
-                "Hola, soy profesional matriculado con amplia trayectoria en instalaciones residenciales y comerciales. Garantizo trabajos limpios, seguros y bajo normativa vigente."}
+              {effectiveBio?.trim() ||
+                "Este profesional aún no cargó su biografía."}
             </Text>
 
-            {aniosExperiencia ? (
+            {effectiveExp !== undefined &&
+            effectiveExp !== null &&
+            String(effectiveExp).trim() !== "" &&
+            Number(effectiveExp) > 0 ? (
               <View style={styles.experienceBadge}>
                 <Ionicons name="ribbon-outline" size={16} color="#FF8C00" />
                 <Text style={styles.experienceBadgeText}>
-                  {aniosExperiencia}{" "}
-                  {Number(aniosExperiencia) === 1 ? "año" : "años"} de
+                  {effectiveExp}{" "}
+                  {Number(effectiveExp) === 1 ? "año" : "años"} de
                   trayectoria profesional
                 </Text>
               </View>
             ) : null}
+          </View>
+
+          <View
+            style={[
+              styles.sectionCard,
+              {
+                backgroundColor: isDark ? "#1F2937" : "#FFFFFF",
+                borderColor: isDark ? "#2A3649" : "#F0F0E8",
+              },
+            ]}
+          >
+            <View style={[styles.sectionHeaderRow, { marginBottom: 8 }]}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                <Ionicons
+                  name="time-outline"
+                  size={20}
+                  color={isDark ? "#FDFCF4" : "#283593"}
+                />
+                <Text
+                  style={[
+                    styles.cardTitle,
+                    { color: isDark ? "#FDFCF4" : "#283593", marginBottom: 0 },
+                  ]}
+                >
+                  Horarios de Atención
+                </Text>
+              </View>
+            </View>
+
+            {effectiveHorarios.length === 0 ? (
+              <Text
+                style={{
+                  color: isDark ? "#94A3B8" : "#64748B",
+                  fontSize: 13,
+                  fontStyle: "italic",
+                }}
+              >
+                Horarios de atención a coordinar.
+              </Text>
+            ) : (
+              <View style={styles.horariosList}>
+                {[...effectiveHorarios]
+                  .sort((a, b) => a.dia_semana - b.dia_semana)
+                  .map((h, idx) => (
+                    <View
+                      key={`${h.dia_semana}-${idx}`}
+                      style={[
+                        styles.horarioRow,
+                        {
+                          backgroundColor: isDark
+                            ? "rgba(255,255,255,0.04)"
+                            : "#F8FAFC",
+                          borderColor: isDark ? "#2A3649" : "#E2E8F0",
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.horarioDia,
+                          { color: isDark ? "#FDFCF4" : "#1E293B" },
+                        ]}
+                      >
+                        {DIAS_NOMBRES[h.dia_semana] || `Día ${h.dia_semana}`}
+                      </Text>
+                      <View style={styles.horarioHoraBadge}>
+                        <Text style={styles.horarioHoraText}>
+                          {h.hora_inicio} - {h.hora_fin}
+                        </Text>
+                      </View>
+                    </View>
+                  ))}
+              </View>
+            )}
           </View>
 
           <View
@@ -1315,6 +1465,34 @@ const styles = StyleSheet.create({
     fontSize: 12.5,
     fontWeight: "700",
     color: "#FF8C00",
+  },
+  horariosList: {
+    gap: 8,
+    marginTop: 4,
+  },
+  horarioRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    borderRadius: 10,
+    borderWidth: 1,
+  },
+  horarioDia: {
+    fontSize: 13.5,
+    fontWeight: "600",
+  },
+  horarioHoraBadge: {
+    backgroundColor: "rgba(0, 191, 165, 0.12)",
+    paddingVertical: 4,
+    paddingHorizontal: 10,
+    borderRadius: 8,
+  },
+  horarioHoraText: {
+    fontSize: 12.5,
+    fontWeight: "700",
+    color: "#00BFA5",
   },
   serviceRow: {
     flexDirection: "row",

@@ -1,6 +1,6 @@
 import { useAccessibility, TextSize } from "@/context/AccessibilityContext";
+import { SettingsHeader } from "@/components/SettingsHeader";
 import { Ionicons } from '@/components/ui/VectorIcons';
-import { useRouter } from '@/navigation/routerCompat';
 import React, { useEffect, useRef } from "react";
 import {
   Animated,
@@ -11,7 +11,6 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 interface CustomSwitchProps {
   value: boolean;
@@ -93,8 +92,6 @@ const CustomSwitch = ({
 };
 
 export default function AccessibilityScreen() {
-  const router = useRouter();
-  const insets = useSafeAreaInsets();
   const {
     isDarkMode,
     setIsDarkMode,
@@ -105,6 +102,7 @@ export default function AccessibilityScreen() {
     textScale,
     voiceDictation,
     setVoiceDictation,
+    resetSettings,
     colors,
   } = useAccessibility();
 
@@ -165,44 +163,11 @@ export default function AccessibilityScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
-      {/* Header */}
-      <View style={[styles.header, { paddingTop: insets.top + 10 }]}>
-        <TouchableOpacity
-          onPress={() => router.back()}
-          style={styles.backButton}
-          accessible={true}
-          accessibilityRole="button"
-          accessibilityLabel="Volver atrás"
-          activeOpacity={0.7}
-        >
-          <Ionicons name="arrow-back" size={26} color={colors.text} />
-        </TouchableOpacity>
-        <View style={styles.headerTitles}>
-          <Text
-            style={[
-              styles.headerTitle,
-              { color: colors.text, fontSize: Math.round(28 * textScale) },
-            ]}
-          >
-            Centro de Accesibilidad
-          </Text>
-          <Text
-            style={[
-              styles.headerSubtitle,
-              {
-                color: colors.textSecondary,
-                fontSize: Math.round(15 * textScale),
-              },
-            ]}
-          >
-            Personaliza la app para tu comodidad.
-          </Text>
-        </View>
-      </View>
+      <SettingsHeader title="Centro de Accesibilidad" />
 
       <ScrollView
         style={styles.content}
-        contentContainerStyle={{ paddingBottom: 50 }}
+        contentContainerStyle={{ paddingTop: 16, paddingBottom: 50 }}
         showsVerticalScrollIndicator={false}
       >
         {/* Card 1: Apariencia */}
@@ -353,6 +318,31 @@ export default function AccessibilityScreen() {
             onValueChange={setVoiceDictation}
           />
         </View>
+
+        <TouchableOpacity
+          style={[
+            styles.resetButton,
+            {
+              backgroundColor: colors.backgroundElement,
+              borderColor: highContrast ? colors.border : colors.backgroundSelected,
+            },
+          ]}
+          onPress={resetSettings}
+          activeOpacity={0.75}
+          accessible={true}
+          accessibilityRole="button"
+          accessibilityLabel="Restablecer valores predeterminados de accesibilidad"
+        >
+          <Ionicons name="refresh-outline" size={18} color={colors.textSecondary} />
+          <Text
+            style={[
+              styles.resetButtonText,
+              { color: colors.textSecondary, fontSize: Math.round(14 * textScale) },
+            ]}
+          >
+            Restablecer valores predeterminados
+          </Text>
+        </TouchableOpacity>
       </ScrollView>
     </View>
   );
@@ -361,26 +351,6 @@ export default function AccessibilityScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-  },
-  header: {
-    paddingHorizontal: 20,
-    paddingBottom: 16,
-  },
-  backButton: {
-    paddingVertical: 8,
-    paddingRight: 16,
-    alignSelf: "flex-start",
-  },
-  headerTitles: {
-    marginTop: 8,
-  },
-  headerTitle: {
-    fontWeight: "800",
-    marginBottom: 6,
-    letterSpacing: -0.5,
-  },
-  headerSubtitle: {
-    fontWeight: "500",
   },
   content: {
     flex: 1,
@@ -454,5 +424,17 @@ const styles = StyleSheet.create({
   sizeLabel: {
     fontWeight: "700",
     marginTop: 8,
+  },
+  resetButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    paddingVertical: 14,
+    borderRadius: 16,
+    borderWidth: 1,
+  },
+  resetButtonText: {
+    fontWeight: "600",
   },
 });

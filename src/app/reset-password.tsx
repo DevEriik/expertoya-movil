@@ -1,94 +1,211 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
-  View,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  StyleSheet,
   ActivityIndicator,
-  Alert,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
 } from 'react-native';
-import { useRouter, useLocalSearchParams } from '@/navigation/routerCompat';
+import { useLocalSearchParams, useRouter } from '@/navigation/routerCompat';
 import { useTheme } from '@/hooks/use-theme';
 import { useAccessibility } from '@/context/AccessibilityContext';
 import { Ionicons } from '@/components/ui/VectorIcons';
 import { apiClient } from '@/utils/api';
 import { Logo } from '@/components/Logo';
+import { AnimatedAlertBanner } from '@/components/auth/AnimatedAlertBanner';
+import { PasswordStrengthChecklist } from '@/components/auth/PasswordStrengthChecklist';
+import {
+  AUTH_FONT_FAMILY,
+  evaluatePassword,
+} from '@/utils/passwordValidation';
 
 export default function ResetPasswordScreen() {
   const colors = useTheme();
   const { isDarkMode: isDark } = useAccessibility();
 
   const router = useRouter();
-  const params = useLocalSearchParams<{ token?: string; email?: string }>();
+  const params = useLocalSearchParams<{
+    token?: string;
+    email?: string;
+    sent?: string;
+  }>();
 
-  const [token, setToken] = useState(params.token || '');
+  const [email, setEmail] = useState(params.email || '');
+  const [code, setCode] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const [isResending, setIsResending] = useState(false);
+  const [resendCooldown, setResendCooldown] = useState(params.sent === '1' ? 45 : 0);
 
-  const hasMinLength = password.length >= 8;
-  const hasNumber = /\d/.test(password);
-  const passwordsMatch = password.length > 0 && password === confirmPassword;
-  const isFormValid = Boolean(token.trim()) && hasMinLength && hasNumber && passwordsMatch;
+  const [banner, setBanner] = useState<{
+    variant: 'error' | 'success' | 'info';
+    title: string;
+    message: string;
+  } | null>(
+    params.sent === '1' && params.email
+      ? {
+          variant: 'info',
+          title: 'Código enviado',
+          message: `Revisá tu bandeja de entrada o spam en ${params.email} e ingresá el código de 6 dígitos.`,
+        }
+      : null
+  );
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const timer = setTimeout(() => setResendCooldown((prev) => prev - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [resendCooldown]);
+
+  const hasWebToken = Boolean(params.token?.trim());
+  const cleanCode = code.replace(/\D/g, '').slice(0, 6);
+  const evaluation = evaluatePassword(password, confirmPassword);
+  const isCodeValid = hasWebToken || cleanCode.length === 6;
+  const isEmailValid = hasWebToken || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
+  const isFormValid =
+    isEmailValid &&
+    isCodeValid &&
+    evaluation.isStrong &&
+    evaluation.passwordsMatch;
+
+  const handleResendCode = async () => {
+    const trimmedEmail = email.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      setBanner({
+        variant: 'error',
+        title: 'Correo inválido',
+        message: 'Ingresá un correo electrónico válido para reenviar el código.',
+      });
+      return;
+    }
+
+    setIsResending(true);
+    setBanner(null);
+
+    try {
+      const response = await apiClient('/api/auth/forgot-password', {
+        method: 'POST',
+        useToken: false,
+        body: JSON.stringify({ email: trimmedEmail }),
+      });
+
+      const data = await response.json();
+      if (response.ok) {
+        setResendCooldown(60);
+        setBanner({
+          variant: 'info',
+          title: 'Nuevo código enviado',
+          message: `Enviamos un nuevo código de 6 dígitos a ${trimmedEmail}.`,
+        });
+      } else {
+        setBanner({
+          variant: 'error',
+          title: 'No se pudo reenviar',
+          message: data.error || 'Intentá nuevamente en unos segundos.',
+        });
+      }
+    } catch {
+      setBanner({
+        variant: 'error',
+        title: 'Error de conexión',
+        message: 'No se pudo conectar con el servidor.',
+      });
+    } finally {
+      setIsResending(false);
+    }
+  };
 
   const handleResetPassword = async () => {
-    if (!token.trim()) {
-      Alert.alert('Token requerido', 'Por favor ingresa el código o token de seguridad recibido.');
+    if (!hasWebToken && !isEmailValid) {
+      setBanner({
+        variant: 'error',
+        title: 'Correo requerido',
+        message: 'Ingresá el correo electrónico de tu cuenta.',
+      });
       return;
     }
 
-    if (!hasMinLength) {
-      Alert.alert('Contraseña corta', 'La contraseña debe tener al menos 8 caracteres.');
+    if (!isCodeValid) {
+      setBanner({
+        variant: 'error',
+        title: 'Código incompleto',
+        message: 'Ingresá el código numérico de 6 dígitos que recibiste por email.',
+      });
       return;
     }
 
-    if (!hasNumber) {
-      Alert.alert('Falta número', 'La contraseña debe contener al menos un número.');
+    if (!evaluation.isStrong) {
+      setBanner({
+        variant: 'error',
+        title: 'Contraseña débil',
+        message:
+          'Tu nueva contraseña debe cumplir con todos los requisitos de seguridad.',
+      });
       return;
     }
 
-    if (!passwordsMatch) {
-      Alert.alert('No coinciden', 'Las contraseñas ingresadas no coinciden. Por favor verifícalas.');
+    if (!evaluation.passwordsMatch) {
+      setBanner({
+        variant: 'error',
+        title: 'Las contraseñas no coinciden',
+        message: 'Verificá que ambas contraseñas sean idénticas.',
+      });
       return;
     }
 
+    setBanner(null);
     setIsLoading(true);
 
     try {
+      const payload = hasWebToken
+        ? { token: params.token?.trim(), password }
+        : {
+            email: email.trim().toLowerCase(),
+            code: cleanCode,
+            password,
+          };
+
       const response = await apiClient('/api/auth/reset-password', {
         method: 'POST',
         useToken: false,
-        body: JSON.stringify({
-          token: token.trim(),
-          password,
-        }),
+        body: JSON.stringify(payload),
       });
 
       const data = await response.json();
 
       if (response.ok) {
-        Alert.alert(
-          '¡Contraseña Actualizada! 🎉',
-          'Tu clave de acceso ha sido restablecida con éxito. Inicia sesión con tu nueva contraseña.',
-          [
-            {
-              text: 'Iniciar Sesión',
-              onPress: () => router.replace('/login'),
-            },
-          ]
-        );
+        setBanner({
+          variant: 'success',
+          title: '¡Contraseña actualizada!',
+          message:
+            'Tu clave ha sido restablecida con éxito. Te estamos llevando al inicio de sesión...',
+        });
+        setTimeout(() => {
+          router.replace('/login');
+        }, 1600);
       } else {
-        Alert.alert('Error', data.error || 'No se pudo restablecer la contraseña. El token puede ser inválido o haber expirado.');
+        setBanner({
+          variant: 'error',
+          title: 'No se pudo restablecer',
+          message:
+            data.error ||
+            'El código es incorrecto o ha expirado. Solicitá uno nuevo.',
+        });
       }
     } catch (error) {
       console.error('ResetPassword error:', error);
-      Alert.alert('Error de conexión', 'No se pudo conectar con el servidor.');
+      setBanner({
+        variant: 'error',
+        title: 'Error de conexión',
+        message: 'No se pudo conectar con el servidor.',
+      });
     } finally {
       setIsLoading(false);
     }
@@ -99,7 +216,10 @@ export default function ResetPasswordScreen() {
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       style={[styles.container, { backgroundColor: colors.background }]}
     >
-      <ScrollView contentContainerStyle={styles.scrollContent}>
+      <ScrollView
+        contentContainerStyle={styles.scrollContent}
+        keyboardShouldPersistTaps="handled"
+      >
         {/* Brand Logo outside card */}
         <View style={styles.logoContainer}>
           <Logo width={220} height={48} style={{ alignSelf: 'center' }} />
@@ -117,39 +237,150 @@ export default function ResetPasswordScreen() {
           ]}
         >
           <View style={styles.header}>
-            <Text style={[styles.title, { color: colors.text }]}>Nueva Contraseña</Text>
+            <Text style={[styles.title, { color: colors.text }]}>
+              Restablecer Contraseña
+            </Text>
             <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
-              Crea una contraseña segura para tu cuenta. Exigimos confirmarla para evitar errores de tipeo.
+              Ingresá el código de 6 dígitos que enviamos a tu email y elegí una
+              nueva contraseña segura.
             </Text>
           </View>
 
-          <View style={styles.form}>
-            <Text style={[styles.inputLabel, { color: colors.text }]}>Token o Código de Seguridad</Text>
-            <View
-              style={[
-                styles.inputContainer,
-                { backgroundColor: colors.background, borderColor: colors.backgroundSelected },
-              ]}
-            >
-              <Ionicons name="key-outline" size={20} color={colors.textSecondary} style={styles.inputIcon} />
-              <TextInput
-                style={[styles.input, { color: colors.text, fontSize: 13 }]}
-                placeholder="Pega el token aquí"
-                value={token}
-                onChangeText={setToken}
-                autoCapitalize="none"
-                placeholderTextColor={colors.textSecondary}
-              />
-            </View>
+          <AnimatedAlertBanner
+            visible={Boolean(banner)}
+            variant={banner?.variant || 'error'}
+            title={banner?.title}
+            message={banner?.message || ''}
+            onDismiss={() => setBanner(null)}
+          />
 
-            <Text style={[styles.inputLabel, { color: colors.text }]}>Nueva Contraseña</Text>
+          <View style={styles.form}>
+            {!hasWebToken ? (
+              <>
+                <Text style={[styles.inputLabel, { color: colors.text }]}>
+                  Correo electrónico
+                </Text>
+                <View
+                  style={[
+                    styles.inputContainer,
+                    {
+                      backgroundColor: colors.background,
+                      borderColor: colors.backgroundSelected,
+                    },
+                  ]}
+                >
+                  <Ionicons
+                    name="mail-outline"
+                    size={20}
+                    color={colors.textSecondary}
+                    style={styles.inputIcon}
+                  />
+                  <TextInput
+                    style={[styles.input, { color: colors.text }]}
+                    placeholder="ejemplo@correo.com"
+                    value={email}
+                    onChangeText={setEmail}
+                    keyboardType="email-address"
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    placeholderTextColor={colors.textSecondary}
+                  />
+                </View>
+
+                <View style={styles.codeHeaderRow}>
+                  <Text style={[styles.inputLabel, { color: colors.text }]}>
+                    Código de 6 dígitos
+                  </Text>
+                  <TouchableOpacity
+                    onPress={handleResendCode}
+                    disabled={isResending || resendCooldown > 0}
+                  >
+                    <Text
+                      style={[
+                        styles.resendText,
+                        {
+                          color:
+                            resendCooldown > 0
+                              ? colors.textSecondary
+                              : colors.primary,
+                        },
+                      ]}
+                    >
+                      {isResending
+                        ? 'Enviando...'
+                        : resendCooldown > 0
+                        ? `Reenviar en ${resendCooldown}s`
+                        : 'Reenviar código'}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+
+                <View
+                  style={[
+                    styles.inputContainer,
+                    {
+                      backgroundColor: colors.background,
+                      borderColor:
+                        cleanCode.length === 6
+                          ? colors.secondary
+                          : colors.backgroundSelected,
+                    },
+                  ]}
+                >
+                  <Ionicons
+                    name="keypad-outline"
+                    size={20}
+                    color={
+                      cleanCode.length === 6
+                        ? colors.secondary
+                        : colors.textSecondary
+                    }
+                    style={styles.inputIcon}
+                  />
+                  <TextInput
+                    style={[
+                      styles.input,
+                      styles.otpInput,
+                      { color: colors.text },
+                    ]}
+                    placeholder="000000"
+                    value={cleanCode}
+                    onChangeText={(text) =>
+                      setCode(text.replace(/\D/g, '').slice(0, 6))
+                    }
+                    keyboardType="number-pad"
+                    maxLength={6}
+                    placeholderTextColor={colors.textSecondary}
+                  />
+                  {cleanCode.length === 6 ? (
+                    <Ionicons
+                      name="checkmark-circle"
+                      size={20}
+                      color={colors.secondary}
+                    />
+                  ) : null}
+                </View>
+              </>
+            ) : null}
+
+            <Text style={[styles.inputLabel, { color: colors.text }]}>
+              Nueva Contraseña
+            </Text>
             <View
               style={[
                 styles.inputContainer,
-                { backgroundColor: colors.background, borderColor: colors.backgroundSelected },
+                {
+                  backgroundColor: colors.background,
+                  borderColor: colors.backgroundSelected,
+                },
               ]}
             >
-              <Ionicons name="lock-closed-outline" size={20} color={colors.textSecondary} style={styles.inputIcon} />
+              <Ionicons
+                name="lock-closed-outline"
+                size={20}
+                color={colors.textSecondary}
+                style={styles.inputIcon}
+              />
               <TextInput
                 style={[styles.input, { color: colors.text }]}
                 placeholder="Mínimo 8 caracteres"
@@ -158,7 +389,10 @@ export default function ResetPasswordScreen() {
                 secureTextEntry={!showPassword}
                 placeholderTextColor={colors.textSecondary}
               />
-              <TouchableOpacity onPress={() => setShowPassword(!showPassword)} style={styles.eyeIcon}>
+              <TouchableOpacity
+                onPress={() => setShowPassword(!showPassword)}
+                style={styles.eyeIcon}
+              >
                 <Ionicons
                   name={showPassword ? 'eye-off-outline' : 'eye-outline'}
                   size={20}
@@ -167,14 +401,24 @@ export default function ResetPasswordScreen() {
               </TouchableOpacity>
             </View>
 
-            <Text style={[styles.inputLabel, { color: colors.text }]}>Confirmar Nueva Contraseña</Text>
+            <Text style={[styles.inputLabel, { color: colors.text }]}>
+              Confirmar Nueva Contraseña
+            </Text>
             <View
               style={[
                 styles.inputContainer,
-                { backgroundColor: colors.background, borderColor: colors.backgroundSelected },
+                {
+                  backgroundColor: colors.background,
+                  borderColor: colors.backgroundSelected,
+                },
               ]}
             >
-              <Ionicons name="lock-closed-outline" size={20} color={colors.textSecondary} style={styles.inputIcon} />
+              <Ionicons
+                name="lock-closed-outline"
+                size={20}
+                color={colors.textSecondary}
+                style={styles.inputIcon}
+              />
               <TextInput
                 style={[styles.input, { color: colors.text }]}
                 placeholder="Repite la nueva contraseña"
@@ -183,7 +427,10 @@ export default function ResetPasswordScreen() {
                 secureTextEntry={!showConfirmPassword}
                 placeholderTextColor={colors.textSecondary}
               />
-              <TouchableOpacity onPress={() => setShowConfirmPassword(!showConfirmPassword)} style={styles.eyeIcon}>
+              <TouchableOpacity
+                onPress={() => setShowConfirmPassword(!showConfirmPassword)}
+                style={styles.eyeIcon}
+              >
                 <Ionicons
                   name={showConfirmPassword ? 'eye-off-outline' : 'eye-outline'}
                   size={20}
@@ -192,62 +439,11 @@ export default function ResetPasswordScreen() {
               </TouchableOpacity>
             </View>
 
-            <View
-              style={[
-                styles.validationBox,
-                { backgroundColor: colors.background, borderColor: colors.backgroundSelected },
-              ]}
-            >
-              <Text style={[styles.validationHeader, { color: colors.textSecondary }]}>Requisitos de seguridad:</Text>
-
-              <View style={styles.validationRow}>
-                <Ionicons
-                  name={hasMinLength ? 'checkmark-circle' : 'ellipse-outline'}
-                  size={16}
-                  color={hasMinLength ? colors.secondary : colors.textSecondary}
-                />
-                <Text
-                  style={[
-                    styles.validationText,
-                    { color: hasMinLength ? colors.secondary : colors.textSecondary, fontWeight: hasMinLength ? '700' : '400' },
-                  ]}
-                >
-                  Mínimo 8 caracteres
-                </Text>
-              </View>
-
-              <View style={styles.validationRow}>
-                <Ionicons
-                  name={hasNumber ? 'checkmark-circle' : 'ellipse-outline'}
-                  size={16}
-                  color={hasNumber ? colors.secondary : colors.textSecondary}
-                />
-                <Text
-                  style={[
-                    styles.validationText,
-                    { color: hasNumber ? colors.secondary : colors.textSecondary, fontWeight: hasNumber ? '700' : '400' },
-                  ]}
-                >
-                  Al menos un número
-                </Text>
-              </View>
-
-              <View style={styles.validationRow}>
-                <Ionicons
-                  name={passwordsMatch ? 'checkmark-circle' : 'ellipse-outline'}
-                  size={16}
-                  color={passwordsMatch ? colors.secondary : colors.textSecondary}
-                />
-                <Text
-                  style={[
-                    styles.validationText,
-                    { color: passwordsMatch ? colors.secondary : colors.textSecondary, fontWeight: passwordsMatch ? '700' : '400' },
-                  ]}
-                >
-                  Las contraseñas coinciden
-                </Text>
-              </View>
-            </View>
+            <PasswordStrengthChecklist
+              password={password}
+              confirmPassword={confirmPassword}
+              showMatch={true}
+            />
 
             <TouchableOpacity
               style={[
@@ -268,7 +464,9 @@ export default function ResetPasswordScreen() {
 
           <View style={styles.footer}>
             <TouchableOpacity onPress={() => router.replace('/login')}>
-              <Text style={[styles.footerLink, { color: colors.primary }]}>Volver al Inicio de Sesión</Text>
+              <Text style={[styles.footerLink, { color: colors.primary }]}>
+                Volver al Inicio de Sesión
+              </Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -301,16 +499,18 @@ const styles = StyleSheet.create({
     elevation: 4,
   },
   header: {
-    marginBottom: 24,
+    marginBottom: 20,
     alignItems: 'center',
   },
   title: {
-    fontSize: 26,
+    fontFamily: AUTH_FONT_FAMILY,
+    fontSize: 25,
     fontWeight: '800',
     marginBottom: 8,
     textAlign: 'center',
   },
   subtitle: {
+    fontFamily: AUTH_FONT_FAMILY,
     fontSize: 14,
     lineHeight: 20,
     textAlign: 'center',
@@ -318,7 +518,19 @@ const styles = StyleSheet.create({
   form: {
     marginBottom: 12,
   },
+  codeHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 6,
+  },
+  resendText: {
+    fontFamily: AUTH_FONT_FAMILY,
+    fontSize: 12,
+    fontWeight: '700',
+  },
   inputLabel: {
+    fontFamily: AUTH_FONT_FAMILY,
     fontSize: 13,
     fontWeight: '700',
     marginBottom: 6,
@@ -332,37 +544,25 @@ const styles = StyleSheet.create({
     marginBottom: 16,
     paddingHorizontal: 16,
     height: 54,
+    overflow: 'hidden',
   },
   inputIcon: {
     marginRight: 12,
   },
   input: {
+    fontFamily: AUTH_FONT_FAMILY,
     flex: 1,
+    minWidth: 0,
     fontSize: 15,
     height: '100%',
   },
+  otpInput: {
+    fontSize: 20,
+    fontWeight: '800',
+    letterSpacing: 6,
+  },
   eyeIcon: {
     padding: 8,
-  },
-  validationBox: {
-    padding: 14,
-    borderRadius: 14,
-    borderWidth: 1,
-    marginBottom: 20,
-    gap: 8,
-  },
-  validationHeader: {
-    fontSize: 12,
-    fontWeight: '700',
-    marginBottom: 2,
-  },
-  validationRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  validationText: {
-    fontSize: 13,
   },
   button: {
     height: 52,
@@ -375,9 +575,10 @@ const styles = StyleSheet.create({
     elevation: 3,
   },
   buttonDisabled: {
-    opacity: 0.6,
+    opacity: 0.55,
   },
   buttonText: {
+    fontFamily: AUTH_FONT_FAMILY,
     color: '#FFFFFF',
     fontSize: 16,
     fontWeight: '700',
@@ -387,6 +588,7 @@ const styles = StyleSheet.create({
     marginTop: 12,
   },
   footerLink: {
+    fontFamily: AUTH_FONT_FAMILY,
     fontSize: 14,
     fontWeight: '700',
   },

@@ -291,6 +291,7 @@ export default function EditProfileScreen() {
   const [disponible, setDisponible] = useState(true);
   const [showPreview, setShowPreview] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
+  const [isGeneratingBio, setIsGeneratingBio] = useState(false);
 
   const [oficiosList, setOficiosList] =
     useState<OficioItem[]>(OFICIOS_CATALOGO);
@@ -325,6 +326,84 @@ export default function EditProfileScreen() {
       setZonasCobertura((prev) =>
         prev.trim() ? `${prev.trim()}, ${zona}` : zona,
       );
+    }
+  };
+
+  const handleGenerateBioWithAI = async () => {
+    const selectedNames = selectedOficios
+      .map((id) => oficiosList.find((o) => o.id === id)?.nombre)
+      .filter((n): n is string => Boolean(n));
+
+    if (selectedNames.length === 0) {
+      Alert.alert(
+        "Oficios requeridos",
+        "Seleccioná al menos un oficio en tu perfil para que la IA redacte tu biografía profesional.",
+      );
+      return;
+    }
+
+    setIsGeneratingBio(true);
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 12000);
+
+    try {
+      let res = await apiClient("/api/ia/generate-bio", {
+        method: "POST",
+        body: JSON.stringify({
+          oficios: selectedNames,
+          experiencia: aniosExperiencia.trim(),
+          bio_actual: bio.trim(),
+          nombre: nombre.trim(),
+        }),
+        signal: controller.signal,
+      });
+
+      if (res.status === 404) {
+        const expLabel = aniosExperiencia.trim()
+          ? `${aniosExperiencia.trim()} años de experiencia`
+          : "trayectoria profesional";
+        res = await apiClient("/api/ia/generate-description", {
+          method: "POST",
+          body: JSON.stringify({
+            titulo: `Biografía profesional (${expLabel})`,
+            categoria: selectedNames.join(", "),
+            descripcion_actual: bio.trim(),
+          }),
+          signal: controller.signal,
+        });
+      }
+
+      clearTimeout(timeoutId);
+
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(
+          errData.error || "No se pudo generar la biografía con IA.",
+        );
+      }
+
+      const data = await res.json();
+      const generated = (data.biografia || data.descripcion || "").trim();
+      if (!generated) {
+        throw new Error("La IA no devolvió una biografía válida.");
+      }
+
+      setBio(generated.slice(0, 300));
+    } catch (err: any) {
+      clearTimeout(timeoutId);
+      if (err?.name === "AbortError") {
+        Alert.alert(
+          "Tiempo de espera agotado",
+          "La IA tardó demasiado en responder. Intentá nuevamente.",
+        );
+      } else {
+        Alert.alert(
+          "Error en Asistente IA",
+          err?.message || "No se pudo contactar al servicio de IA.",
+        );
+      }
+    } finally {
+      setIsGeneratingBio(false);
     }
   };
 
@@ -1119,7 +1198,7 @@ export default function EditProfileScreen() {
                 <View style={styles.inputGroup}>
                   <View style={styles.labelRow}>
                     <Text style={[styles.label, { color: colors.text }]}>
-                      Biografía Profesional
+                      Sobre mí (Biografía)
                     </Text>
                     <Text
                       style={[
@@ -1130,6 +1209,41 @@ export default function EditProfileScreen() {
                       {bio.length}/300
                     </Text>
                   </View>
+                  <TouchableOpacity
+                    style={[
+                      styles.aiBioButton,
+                      {
+                        backgroundColor: isDark
+                          ? "rgba(255, 140, 0, 0.16)"
+                          : "rgba(255, 140, 0, 0.1)",
+                        borderColor: colors.primary,
+                        opacity: isGeneratingBio ? 0.7 : 1,
+                      },
+                    ]}
+                    onPress={handleGenerateBioWithAI}
+                    disabled={isGeneratingBio}
+                    activeOpacity={0.75}
+                  >
+                    {isGeneratingBio ? (
+                      <ActivityIndicator size="small" color={colors.primary} />
+                    ) : (
+                      <Ionicons
+                        name="sparkles"
+                        size={16}
+                        color={colors.primary}
+                      />
+                    )}
+                    <Text
+                      style={[
+                        styles.aiBioButtonText,
+                        { color: colors.primary },
+                      ]}
+                    >
+                      {isGeneratingBio
+                        ? "Redactando biografía..."
+                        : "Generar biografía con IA"}
+                    </Text>
+                  </TouchableOpacity>
                   <TextInput
                     style={[
                       styles.textArea,
@@ -1785,6 +1899,13 @@ export default function EditProfileScreen() {
         oficiosNombres={selectedOficios.map(
           (id) => oficiosList.find((o) => o.id === id)?.nombre || "Oficio",
         )}
+        horarios={dias
+          .filter((d) => d.activo)
+          .map((d) => ({
+            dia_semana: d.dia_semana,
+            hora_inicio: d.hora_inicio,
+            hora_fin: d.hora_fin,
+          }))}
       />
     </KeyboardAvoidingView>
   );
@@ -1961,6 +2082,21 @@ const styles = StyleSheet.create({
   quickAddText: {
     fontSize: 12,
     fontWeight: "600",
+  },
+  aiBioButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    alignSelf: "flex-start",
+    gap: 6,
+    paddingVertical: 8,
+    paddingHorizontal: 14,
+    borderRadius: 10,
+    borderWidth: 1,
+    marginBottom: 8,
+  },
+  aiBioButtonText: {
+    fontSize: 13,
+    fontWeight: "700",
   },
 
   saveButton: {
