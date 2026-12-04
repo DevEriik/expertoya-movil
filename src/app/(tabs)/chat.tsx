@@ -1,4 +1,3 @@
-import { ActiveConversation } from "@/components/chat/ActiveConversation";
 import { MessagesList } from "@/components/chat/MessagesList";
 import { useAccessibility } from "@/context/AccessibilityContext";
 import { useAuth } from "@/context/AuthContext";
@@ -10,6 +9,13 @@ import { getToken, saveToken } from "@/utils/secureStore";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { BackHandler, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+// La conversación arrastra socket, pickers y audio: se carga al abrir un chat.
+const ActiveConversation = React.lazy(() =>
+  import("@/components/chat/ActiveConversation").then((m) => ({
+    default: m.ActiveConversation,
+  })),
+);
 
 function getChatSortTime(chat: ChatSession): number {
   const anyChat = chat as any;
@@ -311,15 +317,19 @@ export default function ChatScreen() {
       ]}
     >
       {activeChat ? (
-        <ActiveConversation
-          chat={activeChat}
-          activeRole={activeRole}
-          colors={colors}
-          isDark={isDark}
-          clearedAt={activeClearedAt}
-          onBack={handleBackToInbox}
-          onSendMessage={handleMessageSentOrReceived}
-        />
+        <React.Suspense
+          fallback={<View style={{ flex: 1, backgroundColor: colors.background }} />}
+        >
+          <ActiveConversation
+            chat={activeChat}
+            activeRole={activeRole}
+            colors={colors}
+            isDark={isDark}
+            clearedAt={activeClearedAt}
+            onBack={handleBackToInbox}
+            onSendMessage={handleMessageSentOrReceived}
+          />
+        </React.Suspense>
       ) : (
         <MessagesList
           chats={visibleChats}

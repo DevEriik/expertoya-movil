@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -17,14 +17,6 @@ import { useVideoCall } from '@/hooks/useVideoCall';
 import { useAuth } from '@/context/AuthContext';
 import { io } from 'socket.io-client';
 import { API_URL } from '@/utils/api';
-
-let DailyMediaView: any = null;
-try {
-  const dailyModule = require('@daily-co/react-native-daily-js');
-  DailyMediaView = dailyModule.DailyMediaView || dailyModule.default?.DailyMediaView;
-} catch (e) {
-}
-
 
 const FONT_SANS_BOLD = Platform.select({
   web: '"Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
@@ -74,6 +66,20 @@ export default function CallScreen() {
   const insets = useSafeAreaInsets();
   const { usuario, token } = useAuth();
   const socketRef = useRef<any>(null);
+  const [DailyMediaView, setDailyMediaView] = useState<any>(null);
+
+  // Daily es pesado: se resuelve recién al montar la pantalla de llamada,
+  // no durante el arranque del bundle.
+  useEffect(() => {
+    try {
+      const dailyModule = require('@daily-co/react-native-daily-js');
+      setDailyMediaView(
+        dailyModule.DailyMediaView || dailyModule.default?.DailyMediaView || null,
+      );
+    } catch (e) {
+      setDailyMediaView(null);
+    }
+  }, []);
 
   const {
     id: solicitudId,

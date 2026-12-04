@@ -1,6 +1,5 @@
 import ConfirmDeleteModal from "@/components/ConfirmDeleteModal";
 import ServiceCard from "@/components/ServiceCard";
-import ServiceDetailModal from "@/components/ServiceDetailModal";
 import { SettingsHeader } from "@/components/SettingsHeader";
 import { Ionicons } from "@/components/ui/VectorIcons";
 import { useAccessibility } from "@/context/AccessibilityContext";
@@ -16,7 +15,7 @@ import {
   MAX_ACTIVE_SERVICES,
   toggleServiceStatus,
 } from "@/utils/servicesStorage";
-import { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import {
   Alert,
   DeviceEventEmitter,
@@ -29,6 +28,10 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+const ServiceDetailModal = React.lazy(
+  () => import("@/components/ServiceDetailModal"),
+);
 
 export default function AccountDetailsScreen() {
   const colors = useTheme();
@@ -689,22 +692,26 @@ export default function AccountDetailsScreen() {
         }
       />
 
-      <ServiceDetailModal
-        visible={Boolean(selectedServiceForDetail)}
-        service={selectedServiceForDetail}
-        isClientView={false}
-        onClose={() => setSelectedServiceForDetail(null)}
-        onEditService={(srv) => {
-          setSelectedServiceForDetail(null);
-          router.push({
-            pathname: "/create-service",
-            params: { serviceId: srv.id },
-          });
-        }}
-        onDeleteService={(srv) => {
-          setServiceToDelete(srv);
-        }}
-      />
+      {selectedServiceForDetail && (
+        <React.Suspense fallback={null}>
+          <ServiceDetailModal
+            visible={Boolean(selectedServiceForDetail)}
+            service={selectedServiceForDetail}
+            isClientView={false}
+            onClose={() => setSelectedServiceForDetail(null)}
+            onEditService={(srv) => {
+              setSelectedServiceForDetail(null);
+              router.push({
+                pathname: "/create-service",
+                params: { serviceId: srv.id },
+              });
+            }}
+            onDeleteService={(srv) => {
+              setServiceToDelete(srv);
+            }}
+          />
+        </React.Suspense>
+      )}
 
       <ConfirmDeleteModal
         visible={Boolean(serviceToDelete)}

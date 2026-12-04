@@ -1,5 +1,5 @@
 import { useFocusEffect, useRouter } from '@/navigation/routerCompat';
-import { useCallback, useMemo, useState } from "react";
+import React, { useCallback, useMemo, useState } from "react";
 
 import {
   ActivityIndicator,
@@ -23,7 +23,6 @@ import DateTimePicker, {
 import { DocumentPicker, ImagePicker } from "@/utils/mediaPicker";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import ProfilePreviewModal from "@/components/ProfilePreviewModal";
 import { useAccessibility } from "@/context/AccessibilityContext";
 import { useAuth } from "@/context/AuthContext";
 import { useTheme } from "@/hooks/use-theme";
@@ -200,6 +199,10 @@ const getSafeAvatarUri = (uri?: string | null) => {
   }
   return uri;
 };
+
+const ProfilePreviewModal = React.lazy(
+  () => import("@/components/ProfilePreviewModal"),
+);
 
 export default function EditProfileScreen() {
   const router = useRouter();
@@ -1882,31 +1885,35 @@ export default function EditProfileScreen() {
         )}
       </ScrollView>
 
-      <ProfilePreviewModal
-        visible={showPreview}
-        onClose={() => setShowPreview(false)}
-        onConfirmSave={handleSave}
-        isCliente={!showProFields}
-        profesionalId={usuario?.id || ""}
-        nombre={nombre}
-        apellido={apellido}
-        email={usuario?.email || ""}
-        telefono={telefono}
-        fotoPerfil={getSafeAvatarUri(avatarUri)}
-        bio={bio}
-        zonasCobertura={zonasCobertura}
-        aniosExperiencia={aniosExperiencia}
-        oficiosNombres={selectedOficios.map(
-          (id) => oficiosList.find((o) => o.id === id)?.nombre || "Oficio",
-        )}
-        horarios={dias
-          .filter((d) => d.activo)
-          .map((d) => ({
-            dia_semana: d.dia_semana,
-            hora_inicio: d.hora_inicio,
-            hora_fin: d.hora_fin,
-          }))}
-      />
+      {showPreview && (
+        <React.Suspense fallback={null}>
+          <ProfilePreviewModal
+            visible={showPreview}
+            onClose={() => setShowPreview(false)}
+            onConfirmSave={handleSave}
+            isCliente={!showProFields}
+            profesionalId={usuario?.id || ""}
+            nombre={nombre}
+            apellido={apellido}
+            email={usuario?.email || ""}
+            telefono={telefono}
+            fotoPerfil={getSafeAvatarUri(avatarUri)}
+            bio={bio}
+            zonasCobertura={zonasCobertura}
+            aniosExperiencia={aniosExperiencia}
+            oficiosNombres={selectedOficios.map(
+              (id) => oficiosList.find((o) => o.id === id)?.nombre || "Oficio",
+            )}
+            horarios={dias
+              .filter((d) => d.activo)
+              .map((d) => ({
+                dia_semana: d.dia_semana,
+                hora_inicio: d.hora_inicio,
+                hora_fin: d.hora_fin,
+              }))}
+          />
+        </React.Suspense>
+      )}
     </KeyboardAvoidingView>
   );
 }

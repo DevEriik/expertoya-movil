@@ -1,11 +1,17 @@
 
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { io, Socket } from 'socket.io-client';
-import { ImagePicker } from '@/utils/mediaPicker';
 import { Alert, Platform } from 'react-native';
 import { apiClient, API_URL } from '@/utils/api';
 import { createFormDataFile } from '@/utils/fileUpload';
 import { MensajeChatModel, VideoCallInvitation } from '@/types/chat';
+
+type ImagePickerModule = typeof import('@/utils/mediaPicker').ImagePicker;
+
+// El selector de imágenes se carga solo al adjuntar una foto en el chat.
+function loadImagePicker(): ImagePickerModule {
+  return require('@/utils/mediaPicker').ImagePicker;
+}
 
 interface UseChatSocketParams {
   solicitudId: string;
@@ -341,6 +347,7 @@ export const useChatSocket = ({ solicitudId, userId, token }: UseChatSocketParam
     }
 
     try {
+      const ImagePicker = loadImagePicker();
       const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (!permission.granted) {
         Alert.alert('Permiso requerido', 'Se requiere acceso al carrete de fotos.');

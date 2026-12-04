@@ -1,4 +1,3 @@
-import ProfilePreviewModal from "@/components/ProfilePreviewModal";
 import { Ionicons } from "@/components/ui/VectorIcons";
 import { useAccessibility } from "@/context/AccessibilityContext";
 import { useAuth } from "@/context/AuthContext";
@@ -24,6 +23,11 @@ import {
 } from "react-native";
 import { HeroIA } from "../../components/inicio/HeroIA";
 import { PagosSeguros } from "../../components/inicio/pagosSeguros";
+
+// El modal de perfil arrastra calendario y servicios: se evalúa al abrirlo.
+const ProfilePreviewModal = React.lazy(
+  () => import("@/components/ProfilePreviewModal"),
+);
 
 interface ProfesionItem {
   _id: string;
@@ -789,27 +793,29 @@ export default function InicioScreen() {
       )}
 
       {selectedPro && (
-        <ProfilePreviewModal
-          visible={showProModal}
-          onClose={() => setShowProModal(false)}
-          profesionalId={selectedPro._id}
-          nombre={selectedPro.usuario.nombre}
-          apellido={selectedPro.usuario.apellido}
-          fotoPerfil={selectedPro.usuario.fotoPerfil}
-          bio={selectedPro.descripcion ?? selectedPro.descripcion_perfil ?? ""}
-          aniosExperiencia={
-            selectedPro.experiencia != null
-              ? String(selectedPro.experiencia)
-              : selectedPro.aniosExperiencia != null
-                ? String(selectedPro.aniosExperiencia)
-                : undefined
-          }
-          horarios={selectedPro.horarios}
-          zonasCobertura={selectedPro.usuario.ubicacion?.direccion}
-          oficiosNombres={selectedPro.profesiones.map((p) => p.nombre)}
-          calificacion={selectedPro.usuario.calificacionPromedio}
-          servicios={selectedProServices}
-        />
+        <React.Suspense fallback={null}>
+          <ProfilePreviewModal
+            visible={showProModal}
+            onClose={() => setShowProModal(false)}
+            profesionalId={selectedPro._id}
+            nombre={selectedPro.usuario.nombre}
+            apellido={selectedPro.usuario.apellido}
+            fotoPerfil={selectedPro.usuario.fotoPerfil}
+            bio={selectedPro.descripcion ?? selectedPro.descripcion_perfil ?? ""}
+            aniosExperiencia={
+              selectedPro.experiencia != null
+                ? String(selectedPro.experiencia)
+                : selectedPro.aniosExperiencia != null
+                  ? String(selectedPro.aniosExperiencia)
+                  : undefined
+            }
+            horarios={selectedPro.horarios}
+            zonasCobertura={selectedPro.usuario.ubicacion?.direccion}
+            oficiosNombres={selectedPro.profesiones.map((p) => p.nombre)}
+            calificacion={selectedPro.usuario.calificacionPromedio}
+            servicios={selectedProServices}
+          />
+        </React.Suspense>
       )}
     </ScrollView>
   );

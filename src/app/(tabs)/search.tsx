@@ -1,6 +1,3 @@
-import ProfilePreviewModal from "@/components/ProfilePreviewModal";
-import { ContactModal } from "@/components/chat/ContactModal";
-import { SolicitudModal } from "@/components/solicitudes/solicitudModal";
 import { useAuth } from "@/context/AuthContext";
 import { useTheme } from "@/hooks/use-theme";
 import { useLocation } from "@/hooks/useLocation";
@@ -10,7 +7,7 @@ import { COVERAGE_MESSAGE, isInCoverageZone } from "@/utils/geoZone";
 import { getPublicServicesByProfessionalId } from "@/utils/servicesStorage";
 import { Ionicons } from '@/components/ui/VectorIcons';
 import { useLocalSearchParams, useRouter } from '@/navigation/routerCompat';
-import { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -57,6 +54,21 @@ interface Profesional {
 
 const RADIOS_KM = [5, 10, 20] as const;
 const RADIO_POR_DEFECTO = 10;
+
+// Modales pesados fuera del arranque de la tab de búsqueda.
+const ProfilePreviewModal = React.lazy(
+  () => import("@/components/ProfilePreviewModal"),
+);
+const ContactModal = React.lazy(() =>
+  import("@/components/chat/ContactModal").then((m) => ({
+    default: m.ContactModal,
+  })),
+);
+const SolicitudModal = React.lazy(() =>
+  import("@/components/solicitudes/solicitudModal").then((m) => ({
+    default: m.SolicitudModal,
+  })),
+);
 
 export default function BusquedaScreen() {
   const router = useRouter();
@@ -916,60 +928,66 @@ export default function BusquedaScreen() {
       )}
 
       {selectedPro && (
-        <ProfilePreviewModal
-          visible={showProModal}
-          onClose={() => setShowProModal(false)}
-          profesionalId={selectedPro._id}
-          onContact={
-            selectedPro.usuario._id === usuario?.id ||
-              selectedPro._id === usuario?.id
-              ? undefined
-              : () => {
-                setShowProModal(false);
-                setContactPro(selectedPro);
-              }
-          }
-          nombre={selectedPro.usuario.nombre}
-          apellido={selectedPro.usuario.apellido}
-          fotoPerfil={selectedPro.usuario.fotoPerfil}
-          bio={selectedPro.descripcion ?? selectedPro.descripcion_perfil ?? ""}
-          aniosExperiencia={
-            selectedPro.experiencia != null
-              ? String(selectedPro.experiencia)
-              : selectedPro.aniosExperiencia != null
-                ? String(selectedPro.aniosExperiencia)
-                : undefined
-          }
-          horarios={selectedPro.horarios}
-          zonasCobertura={selectedPro.usuario.ubicacion?.direccion}
-          oficiosNombres={selectedPro.profesiones.map((p) => p.nombre)}
-          calificacion={selectedPro.usuario.calificacionPromedio}
-          servicios={selectedProServices}
-        />
+        <React.Suspense fallback={null}>
+          <ProfilePreviewModal
+            visible={showProModal}
+            onClose={() => setShowProModal(false)}
+            profesionalId={selectedPro._id}
+            onContact={
+              selectedPro.usuario._id === usuario?.id ||
+                selectedPro._id === usuario?.id
+                ? undefined
+                : () => {
+                  setShowProModal(false);
+                  setContactPro(selectedPro);
+                }
+            }
+            nombre={selectedPro.usuario.nombre}
+            apellido={selectedPro.usuario.apellido}
+            fotoPerfil={selectedPro.usuario.fotoPerfil}
+            bio={selectedPro.descripcion ?? selectedPro.descripcion_perfil ?? ""}
+            aniosExperiencia={
+              selectedPro.experiencia != null
+                ? String(selectedPro.experiencia)
+                : selectedPro.aniosExperiencia != null
+                  ? String(selectedPro.aniosExperiencia)
+                  : undefined
+            }
+            horarios={selectedPro.horarios}
+            zonasCobertura={selectedPro.usuario.ubicacion?.direccion}
+            oficiosNombres={selectedPro.profesiones.map((p) => p.nombre)}
+            calificacion={selectedPro.usuario.calificacionPromedio}
+            servicios={selectedProServices}
+          />
+        </React.Suspense>
       )}
 
       {contactPro && (
-        <ContactModal
-          visible={Boolean(contactPro)}
-          professionalId={contactPro._id}
-          professionalName={`${contactPro.usuario.nombre} ${contactPro.usuario.apellido}`.trim()}
-          professionalPhoto={contactPro.usuario.fotoPerfil}
-          profession={contactPro.profesiones.map((p) => p.nombre).join(", ")}
-          onClose={() => setContactPro(null)}
-          onSuccess={(solicitudId) => {
-            setContactPro(null);
-            router.push({
-              pathname: "/(tabs)/chat",
-              params: { chatId: solicitudId },
-            });
-          }}
-        />
+        <React.Suspense fallback={null}>
+          <ContactModal
+            visible={Boolean(contactPro)}
+            professionalId={contactPro._id}
+            professionalName={`${contactPro.usuario.nombre} ${contactPro.usuario.apellido}`.trim()}
+            professionalPhoto={contactPro.usuario.fotoPerfil}
+            profession={contactPro.profesiones.map((p) => p.nombre).join(", ")}
+            onClose={() => setContactPro(null)}
+            onSuccess={(solicitudId) => {
+              setContactPro(null);
+              router.push({
+                pathname: "/(tabs)/chat",
+                params: { chatId: solicitudId },
+              });
+            }}
+          />
+        </React.Suspense>
       )}
 
-      <SolicitudModal
-        visible={isSolicitudModalVisible}
-        onClose={() => setIsSolicitudModalVisible(false)}
-        onSubmit={async (data) => {
+      {isSolicitudModalVisible && (
+        <React.Suspense fallback={null}>
+          <SolicitudModal
+            visible={isSolicitudModalVisible}
+            onClose={() => setIsSolicitudModalVisible(false)}
+            onSubmit={async (data) => {
           try {
             // 1. Validamos usando _id (que es como TypeScript conoce al profesional en el frontend)
             if (!selectedPro || !selectedPro._id) {
@@ -1026,9 +1044,11 @@ export default function BusquedaScreen() {
             console.error("❌ Error de conexión:", error);
             Alert.alert("Error de Red", "No se pudo conectar con el servidor.");
           }
-        }}
-        professionalName={selectedPro?.usuario?.nombre || "Profesional"}
-      />
+            }}
+            professionalName={selectedPro?.usuario?.nombre || "Profesional"}
+          />
+        </React.Suspense>
+      )}
     </View>
   );
 }

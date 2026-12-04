@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, InteractionManager } from 'react-native';
+import { AppState, InteractionManager, View } from 'react-native';
 import {
   createNavigationContainerRef,
   DarkTheme,
@@ -23,21 +23,9 @@ import * as Notifications from '@/utils/safeNotifications';
 import { getToken, saveToken } from '@/utils/secureStore';
 
 import LoginScreen from '@/app/login';
-import RegisterScreen from '@/app/register';
-import ForgotPasswordScreen from '@/app/forgot-password';
-import ResetPasswordScreen from '@/app/reset-password';
 import OnboardingRoute from '@/app/onboarding';
-import CreateServiceModal from '@/app/create-service';
-import AccountDetailsScreen from '@/app/account-details';
-import EditProfileScreen from '@/app/edit-profile';
 import AccessibilityScreen from '@/app/accessibility';
 import SecurityScreen from '@/app/security';
-import NotificationsScreen from '@/app/notifications';
-import NotificacionesScreen from '@/app/notificaciones';
-import PaymentsScreen from '@/app/payments';
-import SolicitudesProfesionalScreen from '@/app/solicitudes';
-import MisSolicitudesScreen from '@/app/mis-solicitudes';
-import SolicitudesTrabajoScreen from '@/app/solicitudes-trabajo';
 import ChatDeepLinkScreen from '@/app/chat/[solicitudId]';
 import LlamadaDeepLinkScreen from '@/app/llamada/[solicitudId]';
 import CallScreen from '@/app/call/[id]';
@@ -45,6 +33,69 @@ import PagoSolicitudScreen from '@/app/pagos/[solicitudId]';
 import PagoRetornoScreen from '@/app/pago/[status]';
 
 const Stack = createNativeStackNavigator();
+
+function RouteSuspenseFallback() {
+  const { isDarkMode } = useAccessibility();
+  return (
+    <View
+      style={{
+        flex: 1,
+        backgroundColor: isDarkMode ? '#121826' : '#FDFCF4',
+      }}
+    />
+  );
+}
+
+// Mantiene estable el componente de cada pantalla mientras su import dinámico
+// se resuelve. El fallback usa el fondo del tema para evitar flashes blancos.
+function withRouteSuspense(Component: React.ComponentType<any>) {
+  function SuspenseScreen(props: any) {
+    return (
+      <React.Suspense fallback={<RouteSuspenseFallback />}>
+        <Component {...props} />
+      </React.Suspense>
+    );
+  }
+  SuspenseScreen.displayName = `Suspense(${Component.displayName || Component.name || 'Screen'})`;
+  return SuspenseScreen;
+}
+
+const RegisterScreen = withRouteSuspense(
+  React.lazy(() => import('@/app/register')),
+);
+const ForgotPasswordScreen = withRouteSuspense(
+  React.lazy(() => import('@/app/forgot-password')),
+);
+const ResetPasswordScreen = withRouteSuspense(
+  React.lazy(() => import('@/app/reset-password')),
+);
+const CreateServiceModal = withRouteSuspense(
+  React.lazy(() => import('@/app/create-service')),
+);
+const AccountDetailsScreen = withRouteSuspense(
+  React.lazy(() => import('@/app/account-details')),
+);
+const EditProfileScreen = withRouteSuspense(
+  React.lazy(() => import('@/app/edit-profile')),
+);
+const NotificationsScreen = withRouteSuspense(
+  React.lazy(() => import('@/app/notifications')),
+);
+const NotificacionesScreen = withRouteSuspense(
+  React.lazy(() => import('@/app/notificaciones')),
+);
+const PaymentsScreen = withRouteSuspense(
+  React.lazy(() => import('@/app/payments')),
+);
+const SolicitudesProfesionalScreen = withRouteSuspense(
+  React.lazy(() => import('@/app/solicitudes')),
+);
+const MisSolicitudesScreen = withRouteSuspense(
+  React.lazy(() => import('@/app/mis-solicitudes')),
+);
+const SolicitudesTrabajoScreen = withRouteSuspense(
+  React.lazy(() => import('@/app/solicitudes-trabajo')),
+);
 
 try {
   Notifications.setNotificationHandler({

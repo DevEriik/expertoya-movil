@@ -1,11 +1,20 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { AppState, AppStateStatus, Platform, PermissionsAndroid } from 'react-native';
 
-let Daily: any = null;
-try {
-  Daily = require('@daily-co/react-native-daily-js').default || require('@daily-co/react-native-daily-js');
-} catch (e) {
-  console.warn('[useVideoCall] @daily-co/react-native-daily-js no está instalado o no se encuentra en Expo Go.');
+let DailyCache: any;
+
+// Se resuelve únicamente cuando la llamada se inicia (no al importar el hook).
+function getDaily(): any {
+  if (DailyCache !== undefined) return DailyCache;
+  try {
+    DailyCache =
+      require('@daily-co/react-native-daily-js').default ||
+      require('@daily-co/react-native-daily-js');
+  } catch (e) {
+    DailyCache = null;
+    console.warn('[useVideoCall] @daily-co/react-native-daily-js no está instalado o no se encuentra en Expo Go.');
+  }
+  return DailyCache;
 }
 
 export type NetworkQuality = 'good' | 'low';
@@ -58,6 +67,7 @@ export function useVideoCall({
       disconnectTimerRef.current = null;
     }
 
+    const Daily = DailyCache;
     const callInstance = callObjectRef.current || (Daily && typeof Daily.getCallInstance === 'function' ? Daily.getCallInstance() : null);
 
     if (callInstance) {
@@ -200,6 +210,7 @@ export function useVideoCall({
 
       if (cancelled) return;
 
+      const Daily = getDaily();
       if (!Daily) {
         console.warn('[useVideoCall] @daily-co/react-native-daily-js no disponible.');
         setCallState('connected');

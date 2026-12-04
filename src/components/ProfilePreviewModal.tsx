@@ -1,5 +1,3 @@
-import SolicitudModal from "@/components/inicio/SolicitudModal";
-import ServiceDetailModal from "@/components/ServiceDetailModal";
 import { useAccessibility } from "@/context/AccessibilityContext";
 import { useAuth } from "@/context/AuthContext";
 import { useTheme } from "@/hooks/use-theme";
@@ -7,7 +5,7 @@ import { ServicioPublicadoItem } from "@/types/service";
 import { apiClient } from "@/utils/api";
 import { getServices } from "@/utils/servicesStorage";
 import { Ionicons } from '@/components/ui/VectorIcons';
-import { useEffect, useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -22,6 +20,14 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+// Se cargan solo cuando el usuario abre el detalle o el selector de fecha.
+const SolicitudModal = React.lazy(
+  () => import("@/components/inicio/SolicitudModal"),
+);
+const ServiceDetailModal = React.lazy(
+  () => import("@/components/ServiceDetailModal"),
+);
 
 export interface HorarioAtencionItem {
   id?: string;
@@ -1250,24 +1256,32 @@ export default function ProfilePreviewModal({
           )}
         </View>
 
-        <ServiceDetailModal
-          visible={Boolean(selectedDetailService)}
-          service={selectedDetailService}
-          isClientView={true}
-          onClose={() => setSelectedDetailService(null)}
-          onBookService={(srv) => {
-            setSelectedDetailService(null);
-            Alert.alert(
-              "Solicitud de Servicio",
-              `Has solicitado el servicio "${srv.titulo_servicio}". El profesional recibirá la notificación con tus datos para coordinar el trabajo.`,
-            );
-          }}
-        />
-        <SolicitudModal
-          visible={solicitudVisible}
-          onClose={() => setSolicitudVisible(false)}
-          profesionalId={profesionalId}
-        />
+        {selectedDetailService && (
+          <React.Suspense fallback={null}>
+            <ServiceDetailModal
+              visible={Boolean(selectedDetailService)}
+              service={selectedDetailService}
+              isClientView={true}
+              onClose={() => setSelectedDetailService(null)}
+              onBookService={(srv) => {
+                setSelectedDetailService(null);
+                Alert.alert(
+                  "Solicitud de Servicio",
+                  `Has solicitado el servicio "${srv.titulo_servicio}". El profesional recibirá la notificación con tus datos para coordinar el trabajo.`,
+                );
+              }}
+            />
+          </React.Suspense>
+        )}
+        {solicitudVisible && (
+          <React.Suspense fallback={null}>
+            <SolicitudModal
+              visible={solicitudVisible}
+              onClose={() => setSolicitudVisible(false)}
+              profesionalId={profesionalId}
+            />
+          </React.Suspense>
+        )}
 
         {/* Modal de previsualización ampliada de fotos (Lightbox) */}
         {expandedImage && (
