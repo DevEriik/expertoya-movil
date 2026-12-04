@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState } from 'react-native';
+import { AppState, InteractionManager } from 'react-native';
 import {
   createNavigationContainerRef,
   DarkTheme,
@@ -13,7 +13,7 @@ import { resolveRouteTarget, type Href } from '@/navigation/routerCompat';
 import TabNavigator from '@/navigation/TabNavigator';
 import { AnimatedSplashOverlay } from '@/components/animated-icon';
 import { useAccessibility } from '@/context/AccessibilityContext';
-import { AuthProvider, useAuth } from '@/context/AuthContext';
+import { useAuth } from '@/context/AuthContext';
 import { requestLocationPermission } from '@/hooks/useLocation';
 import { syncBadgeCount } from '@/utils/badge';
 import { getSonidoActivo } from '@/utils/notificationPreferences';
@@ -106,22 +106,32 @@ export const navigationRef = createNavigationContainerRef<any>();
 
 function AuthGate({ currentRouteName }: { currentRouteName?: string }) {
   const { usuario, isLoading } = useAuth();
+  const previousUserIdRef = useRef<string | null | undefined>(undefined);
 
   useEffect(() => {
     if (isLoading || !navigationRef.isReady()) return;
 
-    const primero = currentRouteName;
-    const pantallasPublicas = [
-      'login',
-      'register',
-      'forgot-password',
-      'reset-password',
-    ];
-    const enPantallaPublica = !!primero && pantallasPublicas.includes(primero);
+    const currentUserId = usuario?.id ?? null;
+    const previousUserId = previousUserIdRef.current;
 
-    if (!usuario && !enPantallaPublica) {
+    // Primer render tras el bootstrap: la ruta inicial ya es la correcta, no
+    // hay que resetear y provocar un segundo montaje del navegador.
+    if (previousUserId === undefined) {
+      previousUserIdRef.current = currentUserId;
+      return;
+    }
+
+    if (currentUserId === previousUserId) return;
+    previousUserIdRef.current = currentUserId;
+
+    // logout o 401: volver al login.
+    if (!currentUserId) {
       navigationRef.reset({ index: 0, routes: [{ name: 'login' }] });
-    } else if (usuario && primero === 'login') {
+      return;
+    }
+
+    // login (o sesión recuperada): entrar a tabs.
+    if (currentRouteName === 'login') {
       navigationRef.reset({ index: 0, routes: [{ name: '(tabs)' }] });
     }
   }, [usuario, isLoading, currentRouteName]);
@@ -173,7 +183,12 @@ function NotificationDeepLinkHandler() {
 
   useEffect(() => {
     if (isLoading || !usuario) return;
-    syncBadgeCount().catch(() => {});
+
+    const task = InteractionManager.runAfterInteractions(() => {
+      syncBadgeCount().catch(() => {});
+    });
+
+    return () => task.cancel();
   }, [isLoading, usuario]);
 
   useEffect(() => {
@@ -215,31 +230,58 @@ function NotificationDeepLinkHandler() {
 }
 
 export default function RootNavigator() {
-  const { isDarkMode } = useAccessibility();
+  const { isDarkMode, isLoading: isAccessibilityLoading } = useAccessibility();
+  const { usuario, isLoading: isAuthLoading } = useAuth();
   const [currentRouteName, setCurrentRouteName] = useState<string | undefined>(
     undefined,
   );
+  const initialRouteNameRef = useRef<'login' | '(tabs)' | null>(null);
+  const bootstrapReady = !isAuthLoading && !isAccessibilityLoading;
 
   useEffect(() => {
-    const pedirPermisoUbicacionInicial = async () => {
-      try {
-        const yaSolicitado = await getToken('location_permission_requested');
-        if (!yaSolicitado) {
-          await requestLocationPermission();
-          await saveToken('location_permission_requested', 'true');
+    if (!bootstrapReady) return;
+
+    const task = InteractionManager.runAfterInteractions(() => {
+      const pedirPermisoUbicacionInicial = async () => {
+        try {
+          const yaSolicitado = await getToken('location_permission_requested');
+          if (!yaSolicitado) {
+            await requestLocationPermission();
+            await saveToken('location_permission_requested', 'true');
+          }
+        } catch (err) {
+          console.warn('No se pudo solicitar permiso de ubicación en inicio:', err);
         }
-      } catch (err) {
-        console.warn('No se pudo solicitar permiso de ubicación en inicio:', err);
-      }
-    };
-    pedirPermisoUbicacionInicial();
-  }, []);
+      };
+      void pedirPermisoUbicacionInicial();
+    });
+
+    return () => task.cancel();
+  }, [bootstrapReady]);
 
   useEffect(() => {
-    setupNotificationChannels().catch((error) => {
-      console.warn('No se pudieron configurar los canales de notificación:', error);
+    if (!bootstrapReady) return;
+
+    const task = InteractionManager.runAfterInteractions(() => {
+      setupNotificationChannels().catch((error) => {
+        console.warn('No se pudieron configurar los canales de notificación:', error);
+      });
     });
-  }, []);
+
+    return () => task.cancel();
+  }, [bootstrapReady]);
+
+  if (!bootstrapReady) {
+    // Mantener el splash nativo hasta terminar sesión y accesibilidad.
+    return null;
+  }
+
+  // Calcular la ruta inicial una sola vez, después del bootstrap.
+  const initialRouteName =
+    initialRouteNameRef.current ?? (usuario ? '(tabs)' : 'login');
+  if (initialRouteNameRef.current === null) {
+    initialRouteNameRef.current = initialRouteName;
+  }
 
   return (
     <NavigationContainer
@@ -252,50 +294,48 @@ export default function RootNavigator() {
       }
     >
       <AnimatedSplashOverlay />
-      <AuthProvider>
-        <AuthGate currentRouteName={currentRouteName} />
-        <NotificationDeepLinkHandler />
-        <Stack.Navigator
-          initialRouteName="login"
-          screenOptions={{ headerShown: false }}
-        >
-          <Stack.Screen name="login" component={LoginScreen} />
-          <Stack.Screen name="register" component={RegisterScreen} />
-          <Stack.Screen name="forgot-password" component={ForgotPasswordScreen} />
-          <Stack.Screen name="reset-password" component={ResetPasswordScreen} />
-          <Stack.Screen name="(tabs)" component={TabNavigator} />
+      <AuthGate currentRouteName={currentRouteName} />
+      <NotificationDeepLinkHandler />
+      <Stack.Navigator
+        initialRouteName={initialRouteName}
+        screenOptions={{ headerShown: false }}
+      >
+        <Stack.Screen name="login" component={LoginScreen} />
+        <Stack.Screen name="register" component={RegisterScreen} />
+        <Stack.Screen name="forgot-password" component={ForgotPasswordScreen} />
+        <Stack.Screen name="reset-password" component={ResetPasswordScreen} />
+        <Stack.Screen name="(tabs)" component={TabNavigator} />
 
-          <Stack.Screen
-            name="create-service"
-            component={CreateServiceModal}
-            options={{ presentation: 'transparentModal', title: 'Crear Servicio' }}
-          />
-          <Stack.Screen name="account-details" component={AccountDetailsScreen} />
-          <Stack.Screen name="edit-profile" component={EditProfileScreen} />
-          <Stack.Screen name="onboarding" component={OnboardingRoute} />
-          <Stack.Screen
-            name="accessibility"
-            component={AccessibilityScreen}
-            options={{ animation: 'slide_from_right' }}
-          />
-          <Stack.Screen name="security" component={SecurityScreen} />
-          <Stack.Screen name="notifications" component={NotificationsScreen} />
-          <Stack.Screen name="notificaciones" component={NotificacionesScreen} />
-          <Stack.Screen name="payments" component={PaymentsScreen} />
-          <Stack.Screen name="solicitudes" component={SolicitudesProfesionalScreen} />
-          <Stack.Screen name="mis-solicitudes" component={MisSolicitudesScreen} />
-          <Stack.Screen name="solicitudes-trabajo" component={SolicitudesTrabajoScreen} />
-          <Stack.Screen name="chat/[solicitudId]" component={ChatDeepLinkScreen} />
-          <Stack.Screen name="llamada/[solicitudId]" component={LlamadaDeepLinkScreen} />
-          <Stack.Screen
-            name="call/[id]"
-            component={CallScreen}
-            options={{ animation: 'fade', gestureEnabled: false }}
-          />
-          <Stack.Screen name="pagos/[solicitudId]" component={PagoSolicitudScreen} />
-          <Stack.Screen name="pago/[status]" component={PagoRetornoScreen} />
-        </Stack.Navigator>
-      </AuthProvider>
+        <Stack.Screen
+          name="create-service"
+          component={CreateServiceModal}
+          options={{ presentation: 'transparentModal', title: 'Crear Servicio' }}
+        />
+        <Stack.Screen name="account-details" component={AccountDetailsScreen} />
+        <Stack.Screen name="edit-profile" component={EditProfileScreen} />
+        <Stack.Screen name="onboarding" component={OnboardingRoute} />
+        <Stack.Screen
+          name="accessibility"
+          component={AccessibilityScreen}
+          options={{ animation: 'slide_from_right' }}
+        />
+        <Stack.Screen name="security" component={SecurityScreen} />
+        <Stack.Screen name="notifications" component={NotificationsScreen} />
+        <Stack.Screen name="notificaciones" component={NotificacionesScreen} />
+        <Stack.Screen name="payments" component={PaymentsScreen} />
+        <Stack.Screen name="solicitudes" component={SolicitudesProfesionalScreen} />
+        <Stack.Screen name="mis-solicitudes" component={MisSolicitudesScreen} />
+        <Stack.Screen name="solicitudes-trabajo" component={SolicitudesTrabajoScreen} />
+        <Stack.Screen name="chat/[solicitudId]" component={ChatDeepLinkScreen} />
+        <Stack.Screen name="llamada/[solicitudId]" component={LlamadaDeepLinkScreen} />
+        <Stack.Screen
+          name="call/[id]"
+          component={CallScreen}
+          options={{ animation: 'fade', gestureEnabled: false }}
+        />
+        <Stack.Screen name="pagos/[solicitudId]" component={PagoSolicitudScreen} />
+        <Stack.Screen name="pago/[status]" component={PagoRetornoScreen} />
+      </Stack.Navigator>
     </NavigationContainer>
   );
 }
