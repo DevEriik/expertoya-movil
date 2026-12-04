@@ -73,9 +73,12 @@ export default function CallScreen() {
   useEffect(() => {
     try {
       const dailyModule = require('@daily-co/react-native-daily-js');
-      setDailyMediaView(
-        dailyModule.DailyMediaView || dailyModule.default?.DailyMediaView || null,
-      );
+      const component =
+        dailyModule.DailyMediaView || dailyModule.default?.DailyMediaView || null;
+      // DailyMediaView es una función (componente). Si se pasa directo a
+      // setState, React la interpreta como updater y ejecuta sus hooks dentro
+      // del efecto. El wrapper funcional fuerza a guardarla como valor.
+      setDailyMediaView(() => component);
     } catch (e) {
       setDailyMediaView(null);
     }
