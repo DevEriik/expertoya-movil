@@ -1,7 +1,13 @@
 import * as Notifications from "@/utils/safeNotifications";
 import React, { createContext, useContext, useEffect, useState } from "react";
 import { DeviceEventEmitter } from "react-native";
-import { apiClient } from "../utils/api";
+import { apiClient, clearApiRuntimeCache } from "../utils/api";
+import {
+  clearAuthToken,
+  getAuthToken,
+  setAuthToken,
+} from "../utils/authSession";
+import { clearCachedUnreadCount } from "../utils/notificationsBadgeCache";
 import {
   registerPushToken,
   resetPushTokenCache,
@@ -57,7 +63,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       // Fallback para usuarios que ya tenían la app instalada con el modelo viejo
       const storedUsuario =
         (await getToken("usuario_data")) || (await getToken("user_data"));
-      console.log("Sesión restaurada:", !!storedToken, !!storedUsuario);
+
+      // Dejar la sesión en memoria antes de cualquier request autenticada.
+      setAuthToken(storedToken ?? null);
+
       if (storedToken && storedUsuario) {
         setToken(storedToken);
         const parsed = JSON.parse(storedUsuario);
@@ -81,6 +90,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
           });
       }
     } catch (error) {
+      clearAuthToken();
       console.error("Failed to load auth data", error);
     } finally {
       setIsLoading(false);
@@ -111,6 +121,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       ...newUsuario,
       rol: normalizeRole(newUsuario.rol),
     };
+    // Primero memoria: la navegación y los requests posteriores ya pueden
+    // autenticarse sin esperar a Keychain.
+    setAuthToken(newToken);
     setToken(newToken);
     setUsuario(normalizedUsuario);
     await saveToken("auth_token", newToken);
@@ -119,7 +132,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
 
   const logout = async () => {
     try {
-      const currentToken = await getToken("auth_token");
+      const currentToken = getAuthToken();
       if (currentToken) {
         await apiClient("/api/auth/logout", {
           method: "POST",
@@ -129,8 +142,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     } catch (e) {
       console.log("Error al desloguear del backend", e);
     } finally {
+      clearAuthToken();
       setToken(null);
       setUsuario(null);
+      await clearApiRuntimeCache();
+      clearCachedUnreadCount();
       await deleteToken("auth_token");
       await deleteToken("usuario_data");
       await deleteToken("user_data");

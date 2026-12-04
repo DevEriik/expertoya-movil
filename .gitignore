@@ -54,5 +54,8 @@ android/local.properties
 # Agents
 AGENTS.md
 
+# Plan interno de rendimiento
+PLAN_RENDIMIENTO.md
+
 google-services.json
 GoogleService-Info.plist

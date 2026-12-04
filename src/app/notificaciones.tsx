@@ -6,6 +6,7 @@ import { useFocusEffect, useRouter } from "@/navigation/routerCompat";
 import { apiClient } from "@/utils/api";
 import { clearBadge, syncBadgeCount } from "@/utils/badge";
 import { resolverRutaNotificacion } from "@/utils/notificationRouting";
+import { setCachedUnreadCount } from "@/utils/notificationsBadgeCache";
 import { useCallback, useMemo, useState, type ComponentProps } from "react";
 import {
   ActivityIndicator,
@@ -157,8 +158,11 @@ export default function NotificacionesScreen() {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
 
       const data = await res.json();
+      const noLeidasActuales = Number(data?.noLeidas) || 0;
       setItems(Array.isArray(data?.data) ? data.data : []);
-      setNoLeidas(Number(data?.noLeidas) || 0);
+      setNoLeidas(noLeidasActuales);
+      // La bandeja es la fuente del contador; el badge puede reutilizarlo.
+      setCachedUnreadCount(noLeidasActuales);
     } catch (e) {
       console.warn("No se pudieron cargar las notificaciones:", e);
       setError("No se pudieron cargar las notificaciones.");
@@ -185,6 +189,7 @@ export default function NotificacionesScreen() {
 
       setItems((prev) => prev.map((n) => ({ ...n, leida: true })));
       setNoLeidas(0);
+      setCachedUnreadCount(0);
       await clearBadge();
     } catch (e) {
       console.warn("No se pudieron marcar como leídas:", e);
@@ -196,7 +201,11 @@ export default function NotificacionesScreen() {
       setItems((prev) =>
         prev.map((n) => (n.id === item.id ? { ...n, leida: true } : n)),
       );
-      setNoLeidas((prev) => Math.max(prev - 1, 0));
+      setNoLeidas((prev) => {
+        const next = Math.max(prev - 1, 0);
+        setCachedUnreadCount(next);
+        return next;
+      });
 
       apiClient(`/api/notificaciones/${item.id}/leer`, {
         method: "PATCH",
