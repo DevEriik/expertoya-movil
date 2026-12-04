@@ -3,7 +3,7 @@
   "main": "index.js",
   "version": "1.0.0",
   "dependencies": {
-    "@daily-co/react-native-daily-js": "^0.89.0",
+    "@daily-co/react-native-daily-js": "^0.90.0",
     "@daily-co/react-native-webrtc": "^155.0.1-daily.1",
     "@notifee/react-native": "^9.1.8",
     "@react-native-async-storage/async-storage": "^3.1.1",
@@ -25,7 +25,7 @@
     "react-native-config": "^1.7.2",
     "react-native-geolocation-service": "^5.3.1",
     "react-native-gesture-handler": "~2.32.0",
-    "react-native-get-random-values": "^2.1.0",
+    "react-native-get-random-values": "^1.11.0",
     "react-native-image-picker": "^8.3.0",
     "react-native-keychain": "^11.0.0",
     "react-native-nitro-modules": "^0.29.8",
