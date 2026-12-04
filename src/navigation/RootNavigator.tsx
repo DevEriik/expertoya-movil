@@ -12,6 +12,9 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { resolveRouteTarget, type Href } from '@/navigation/routerCompat';
 import TabNavigator from '@/navigation/TabNavigator';
 import { AnimatedSplashOverlay } from '@/components/animated-icon';
+import {
+  GlobalIncomingCallListener,
+} from '@/components/GlobalIncomingCallListener';
 import { useAccessibility } from '@/context/AccessibilityContext';
 import { useAuth } from '@/context/AuthContext';
 import { requestLocationPermission } from '@/hooks/useLocation';
@@ -204,12 +207,13 @@ function NotificationDeepLinkHandler() {
 
       const destino = resolverRutaNotificacion(
         response.notification.request.content.data,
+        usuario?.rol,
       );
 
       setPendiente(destino);
       Notifications.clearLastNotificationResponseAsync().catch(() => {});
     },
-    [],
+    [usuario?.rol],
   );
 
   useEffect(() => {
@@ -347,6 +351,20 @@ export default function RootNavigator() {
       <AnimatedSplashOverlay />
       <AuthGate currentRouteName={currentRouteName} />
       <NotificationDeepLinkHandler />
+      <GlobalIncomingCallListener
+        currentRouteName={currentRouteName}
+        onAcceptCall={({ solicitudId, roomUrl, otherName, otherAvatar, role }) => {
+          if (navigationRef.isReady()) {
+            navigationRef.navigate('call/[id]', {
+              id: solicitudId,
+              roomUrl: encodeURIComponent(roomUrl),
+              otherName: otherName || '',
+              otherAvatar: otherAvatar || '',
+              role,
+            });
+          }
+        }}
+      />
       <Stack.Navigator
         initialRouteName={initialRouteName}
         screenOptions={{ headerShown: false }}

@@ -3,6 +3,7 @@ import { Platform } from 'react-native';
 import { apiClient } from './api';
 import {
   getNotificationPermissionInfo,
+  requestNotificationPermissions,
   setupNotificationChannels,
 } from './notifications';
 
@@ -20,8 +21,12 @@ async function doRegister(force: boolean): Promise<string | null> {
 
   await setupNotificationChannels();
 
-  const permission = await getNotificationPermissionInfo();
+  let permission = await getNotificationPermissionInfo();
+  if (permission.state === 'undetermined' && permission.canAskAgain) {
+    permission = await requestNotificationPermissions();
+  }
   if (permission.state !== 'granted') {
+    console.warn('[Push] Permiso de notificaciones no concedido:', permission.state);
     return null;
   }
 
@@ -79,6 +84,10 @@ export function registerPushToken(
     });
   }
   return registrationInFlight;
+}
+
+export function getCachedPushToken(): string | null {
+  return lastRegisteredToken;
 }
 
 export function resetPushTokenCache(): void {

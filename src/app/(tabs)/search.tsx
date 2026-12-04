@@ -1,13 +1,19 @@
+import { ProfessionalsMap } from "@/components/search/ProfessionalsMap";
+import {
+  haversineKm,
+  resolveProfessionalCoords,
+} from "@/components/search/mapUtils";
+import { useAccessibility } from "@/context/AccessibilityContext";
 import { useAuth } from "@/context/AuthContext";
 import { useTheme } from "@/hooks/use-theme";
 import { useLocation } from "@/hooks/useLocation";
 import { ServicioPublicadoItem } from "@/types/service";
 import { apiClient } from "@/utils/api";
-import { COVERAGE_MESSAGE, isInCoverageZone } from "@/utils/geoZone";
+import { Coords, COVERAGE_MESSAGE, isInCoverageZone } from "@/utils/geoZone";
 import { getPublicServicesByProfessionalId } from "@/utils/servicesStorage";
 import { Ionicons } from '@/components/ui/VectorIcons';
 import { useLocalSearchParams, useRouter } from '@/navigation/routerCompat';
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -20,6 +26,7 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 interface Profesion {
   _id: string;
@@ -50,10 +57,14 @@ interface Profesional {
   }[];
   tarifaBase?: number;
   distanciaKm?: number;
+  lat?: number;
+  lng?: number;
+  latitud?: number;
+  longitud?: number;
 }
 
-const RADIOS_KM = [5, 10, 20] as const;
-const RADIO_POR_DEFECTO = 10;
+const RADIOS_KM = [5, 10, 20, 30] as const;
+const RADIO_POR_DEFECTO = 20;
 
 // Modales pesados fuera del arranque de la tab de búsqueda.
 const ProfilePreviewModal = React.lazy(
@@ -72,8 +83,10 @@ const SolicitudModal = React.lazy(() =>
 
 export default function BusquedaScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { oficio: oficioParam } = useLocalSearchParams<{ oficio?: string }>();
   const colors = useTheme();
+  const { isDarkMode: isDark } = useAccessibility();
   const { usuario } = useAuth();
   const {
     coords,
@@ -81,6 +94,7 @@ export default function BusquedaScreen() {
     loading: locationLoading,
     getCurrentLocation,
   } = useLocation();
+  const initialFetchDone = useRef(false);
 
   const [useGPS, setUseGPS] = useState(true);
   const [manualAddress, setManualAddress] = useState("");
@@ -128,7 +142,9 @@ export default function BusquedaScreen() {
     const current = await getCurrentLocation();
     if (!current) {
       setUseGPS(false);
+      return;
     }
+    await buscarProfesionales(current, true);
   };
 
   useEffect(() => {
@@ -153,10 +169,73 @@ export default function BusquedaScreen() {
     setOutOfZone(false);
   };
 
-  const buscarProfesionales = async () => {
-    let searchCoords = coords;
+  const fetchProfessionalsWithFallback = async (
+    searchCoords: Coords | null,
+    activeUseGPS: boolean,
+  ) => {
+    const buildParams = (includeCoords: boolean) => {
+      const params = new URLSearchParams();
+      if (searchTerm.trim()) params.append("nombre", searchTerm.trim());
+      if (includeCoords && searchCoords) {
+        params.append("lat", String(searchCoords.lat));
+        params.append("lng", String(searchCoords.lng));
+      }
+      if (!activeUseGPS && manualAddress.trim()) {
+        params.append("direccion", manualAddress.trim());
+      }
+      if (selectedProfesion) params.append("profesion", selectedProfesion);
+      if (precioMin.trim()) params.append("precioMin", precioMin.trim());
+      if (precioMax.trim()) params.append("precioMax", precioMax.trim());
+      if (sortByPriceAsc) params.append("sort", "precio_asc");
+      return params.toString();
+    };
 
-    if (useGPS && !searchCoords) {
+    const queryWithCoords = buildParams(activeUseGPS && Boolean(searchCoords));
+    const response = await apiClient(
+      `/api/profesionales/buscar${queryWithCoords ? `?${queryWithCoords}` : ""}`,
+    );
+    if (!response.ok) {
+      return { items: [] as Profesional[], fueraDeCobertura: false };
+    }
+
+    const data = await response.json();
+    let result: Profesional[] = Array.isArray(data?.data ?? data)
+      ? (data?.data ?? data)
+      : [];
+    const fueraDeCobertura = Boolean(data?.fueraDeCobertura);
+
+    // Fallback: if GPS coords were sent and backend returned 0 (e.g. professionals
+    // in DB without saved latitud/longitud), retry without lat/lng so they still appear.
+    if (
+      activeUseGPS &&
+      searchCoords &&
+      !fueraDeCobertura &&
+      result.length === 0
+    ) {
+      const fallbackQuery = buildParams(false);
+      const fallbackRes = await apiClient(
+        `/api/profesionales/buscar${fallbackQuery ? `?${fallbackQuery}` : ""}`,
+      );
+      if (fallbackRes.ok) {
+        const fallbackData = await fallbackRes.json();
+        const fallbackResult = fallbackData?.data ?? fallbackData;
+        if (Array.isArray(fallbackResult)) {
+          result = fallbackResult;
+        }
+      }
+    }
+
+    return { items: result, fueraDeCobertura };
+  };
+
+  const buscarProfesionales = async (
+    overrideCoords?: Coords | null,
+    overrideUseGPS?: boolean,
+  ) => {
+    const activeUseGPS = overrideUseGPS ?? useGPS;
+    let searchCoords = overrideCoords !== undefined ? overrideCoords : coords;
+
+    if (activeUseGPS && !searchCoords) {
       setLoading(true);
       searchCoords = await getCurrentLocation();
       if (!searchCoords) {
@@ -172,33 +251,12 @@ export default function BusquedaScreen() {
 
     setLoading(true);
     try {
-      const params = new URLSearchParams();
-      if (searchTerm.trim()) params.append("nombre", searchTerm.trim());
-      if (useGPS && searchCoords) {
-        params.append("lat", String(searchCoords.lat));
-        params.append("lng", String(searchCoords.lng));
-      }
-      if (!useGPS && manualAddress.trim()) {
-        params.append("direccion", manualAddress.trim());
-      }
-
-      if (selectedProfesion) params.append("profesion", selectedProfesion);
-      if (precioMin.trim()) params.append("precioMin", precioMin.trim());
-      if (precioMax.trim()) params.append("precioMax", precioMax.trim());
-      if (sortByPriceAsc) params.append("sort", "precio_asc");
-
-      const response = await apiClient(
-        `/api/profesionales/buscar?${params.toString()}`,
+      const { items, fueraDeCobertura } = await fetchProfessionalsWithFallback(
+        searchCoords,
+        activeUseGPS,
       );
-
-      if (response.ok) {
-        const data = await response.json();
-        const result = data?.data ?? data;
-        setProfesionales(Array.isArray(result) ? result : []);
-        setOutOfZone(Boolean(data?.fueraDeCobertura));
-      } else {
-        setProfesionales([]);
-      }
+      setProfesionales(items);
+      setOutOfZone(fueraDeCobertura);
     } catch (error) {
       console.error("Error al buscar profesionales:", error);
       Alert.alert("Error", "No se pudieron cargar los profesionales");
@@ -221,10 +279,36 @@ export default function BusquedaScreen() {
     buscarProfesionales();
   }, [oficioParam, profesiones.length]);
 
+  useEffect(() => {
+    if (oficioParam || initialFetchDone.current) return;
+    initialFetchDone.current = true;
+    const loadInitialProfessionals = async () => {
+      try {
+        const { items, fueraDeCobertura } =
+          await fetchProfessionalsWithFallback(coords, useGPS);
+        setProfesionales(items);
+        setOutOfZone(fueraDeCobertura);
+        setHasSearched(true);
+      } catch {
+        // Silent initial load failure; user can retry with Buscar
+      }
+    };
+    loadInitialProfessionals();
+  }, [oficioParam, coords]);
+
   const profesionalesVisibles = useMemo(() => {
     if (!useGPS || !coords) return profesionales;
 
-    return profesionales.filter((p) => (p.distanciaKm ?? Infinity) <= radioKm);
+    return profesionales
+      .map((p) => {
+        if (typeof p.distanciaKm === "number") return p;
+        const resolved = resolveProfessionalCoords(p, coords);
+        return {
+          ...p,
+          distanciaKm: Number(haversineKm(coords, resolved).toFixed(2)),
+        };
+      })
+      .filter((p) => (p.distanciaKm ?? Infinity) <= radioKm);
   }, [profesionales, radioKm, useGPS, coords]);
 
   const siguienteRadio = RADIOS_KM.find((r) => r > radioKm);
@@ -406,7 +490,15 @@ export default function BusquedaScreen() {
   );
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.background }]}>
+    <View
+      style={[
+        styles.container,
+        {
+          backgroundColor: colors.background,
+          paddingTop: insets.top + 20,
+        },
+      ]}
+    >
       {loading ? (
         <View style={styles.loadingContainer}>
           <ActivityIndicator size="large" color={colors.primary} />
@@ -419,9 +511,27 @@ export default function BusquedaScreen() {
           contentContainerStyle={styles.listContent}
           ListHeaderComponent={
             <View style={styles.headerSection}>
-              <Text style={[styles.title, { color: colors.text }]}>
-                Buscar Profesionales
-              </Text>
+              <View style={styles.titleHeader}>
+                <Text
+                  style={[
+                    styles.title,
+                    { color: isDark ? "#FFFFFF" : "#1A237E" },
+                  ]}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                >
+                  Profesionales
+                </Text>
+              </View>
+
+              <ProfessionalsMap
+                profesionales={profesionalesVisibles}
+                userCoords={useGPS ? coords : null}
+                radioKm={useGPS && coords ? radioKm : 0}
+                onSelectProfesional={(pro) =>
+                  handleSelectProfesional(pro as Profesional)
+                }
+              />
 
               <View
                 style={[
@@ -650,7 +760,7 @@ export default function BusquedaScreen() {
                   placeholderTextColor={colors.textSecondary}
                   value={searchTerm}
                   onChangeText={setSearchTerm}
-                  onSubmitEditing={buscarProfesionales}
+                  onSubmitEditing={() => buscarProfesionales()}
                   returnKeyType="search"
                 />
               </View>
@@ -660,7 +770,7 @@ export default function BusquedaScreen() {
                   styles.searchButton,
                   { backgroundColor: colors.primary },
                 ]}
-                onPress={buscarProfesionales}
+                onPress={() => buscarProfesionales()}
               >
                 <Text style={styles.searchButtonText}>Buscar</Text>
               </TouchableOpacity>
@@ -1056,9 +1166,10 @@ export default function BusquedaScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   loadingContainer: { flex: 1, justifyContent: "center", alignItems: "center" },
-  listContent: { padding: 16 },
+  listContent: { paddingHorizontal: 16, paddingBottom: 40 },
   headerSection: { gap: 12, marginBottom: 12 },
-  title: { fontSize: 24, fontWeight: "700" },
+  titleHeader: { paddingHorizontal: 8, marginBottom: 4 },
+  title: { fontSize: 32, fontWeight: "800", letterSpacing: -0.5 },
   locationCard: {
     padding: 16,
     borderRadius: 12,

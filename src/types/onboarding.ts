@@ -51,6 +51,11 @@ export interface OnboardingState {
         cuit: string;
         afipProof: DocumentSlot;
     };
+    location: {
+        domicilio: string;
+        latitud: number | null;
+        longitud: number | null;
+    };
 }
 
 export type DocumentTarget =
@@ -78,4 +83,12 @@ export type OnboardingAction =
     | {
         type: 'SET_CUIT';
         payload: string;
+    }
+    | {
+        type: 'SET_LOCATION';
+        payload: {
+            domicilio?: string;
+            latitud?: number | null;
+            longitud?: number | null;
+        };
     };

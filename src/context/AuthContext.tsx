@@ -15,6 +15,7 @@ import {
 } from "../utils/authSession";
 import { clearCachedUnreadCount } from "../utils/notificationsBadgeCache";
 import {
+  getCachedPushToken,
   registerPushToken,
   resetPushTokenCache,
 } from "../utils/pushNotifications";
@@ -238,8 +239,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     try {
       const currentToken = getAuthToken();
       if (currentToken) {
+        const pushToken = getCachedPushToken();
         await apiClient("/api/auth/logout", {
           method: "POST",
+          body: pushToken ? JSON.stringify({ pushToken }) : undefined,
           useToken: true,
         });
       }
