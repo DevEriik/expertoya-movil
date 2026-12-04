@@ -13,7 +13,13 @@ import { Coords, COVERAGE_MESSAGE, isInCoverageZone } from "@/utils/geoZone";
 import { getPublicServicesByProfessionalId } from "@/utils/servicesStorage";
 import { Ionicons } from '@/components/ui/VectorIcons';
 import { useLocalSearchParams, useRouter } from '@/navigation/routerCompat';
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -81,6 +87,78 @@ const SolicitudModal = React.lazy(() =>
   })),
 );
 
+interface SearchCriteria {
+  nombre: string;
+  profesion: string;
+  precioMin: string;
+  precioMax: string;
+  sortByPriceAsc: boolean;
+  direccion: string;
+  useGPS: boolean;
+  coords: Coords | null;
+}
+
+const buildSearchParams = (
+  criteria: SearchCriteria,
+  includeCoords: boolean,
+): string => {
+  const params = new URLSearchParams();
+  if (criteria.nombre.trim()) params.append("nombre", criteria.nombre.trim());
+  if (includeCoords && criteria.coords) {
+    params.append("lat", String(criteria.coords.lat));
+    params.append("lng", String(criteria.coords.lng));
+  }
+  if (!criteria.useGPS && criteria.direccion.trim()) {
+    params.append("direccion", criteria.direccion.trim());
+  }
+  if (criteria.profesion) params.append("profesion", criteria.profesion);
+  if (criteria.precioMin.trim()) {
+    params.append("precioMin", criteria.precioMin.trim());
+  }
+  if (criteria.precioMax.trim()) {
+    params.append("precioMax", criteria.precioMax.trim());
+  }
+  if (criteria.sortByPriceAsc) params.append("sort", "precio_asc");
+  return params.toString();
+};
+
+const fetchProfessionalsWithFallback = async (criteria: SearchCriteria) => {
+  const includeCoords = criteria.useGPS && Boolean(criteria.coords);
+  const queryWithCoords = buildSearchParams(criteria, includeCoords);
+  const response = await apiClient(
+    `/api/profesionales/buscar${queryWithCoords ? `?${queryWithCoords}` : ""}`,
+  );
+  if (!response.ok) {
+    return { items: [] as Profesional[], fueraDeCobertura: false };
+  }
+
+  const data = await response.json();
+  let result: Profesional[] = Array.isArray(data?.data ?? data)
+    ? (data?.data ?? data)
+    : [];
+  const fueraDeCobertura = Boolean(data?.fueraDeCobertura);
+
+  // Fallback: if GPS coords were sent and backend returned 0 (e.g. professionals
+  // in DB without saved latitud/longitud), retry without lat/lng so they still appear.
+  if (criteria.useGPS && criteria.coords && !fueraDeCobertura && result.length === 0) {
+    const fallbackQuery = buildSearchParams(criteria, false);
+    const fallbackRes = await apiClient(
+      `/api/profesionales/buscar${fallbackQuery ? `?${fallbackQuery}` : ""}`,
+    );
+    if (fallbackRes.ok) {
+      const fallbackData = await fallbackRes.json();
+      const fallbackResult = fallbackData?.data ?? fallbackData;
+      if (Array.isArray(fallbackResult)) {
+        result = fallbackResult;
+      }
+    }
+  }
+
+  return { items: result, fueraDeCobertura };
+};
+
+const profesionalKeyExtractor = (item: Profesional) => item._id;
+
 export default function BusquedaScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -95,6 +173,9 @@ export default function BusquedaScreen() {
     getCurrentLocation,
   } = useLocation();
   const initialFetchDone = useRef(false);
+  const searchRequestIdRef = useRef(0);
+  const autoSearchRef = useRef<string | null>(null);
+  const servicesRequestIdRef = useRef(0);
 
   const [useGPS, setUseGPS] = useState(true);
   const [manualAddress, setManualAddress] = useState("");
@@ -105,6 +186,7 @@ export default function BusquedaScreen() {
   const [loading, setLoading] = useState(false);
   const [hasSearched, setHasSearched] = useState(false);
   const [profesiones, setProfesiones] = useState<Profesion[]>([]);
+  const [profesionesLoaded, setProfesionesLoaded] = useState(false);
   const [selectedProfesion, setSelectedProfesion] = useState("");
   const [showFilters, setShowFilters] = useState(false);
   const [precioMin, setPrecioMin] = useState("");
@@ -121,12 +203,32 @@ export default function BusquedaScreen() {
 
   const [contactPro, setContactPro] = useState<Profesional | null>(null);
 
-  const handleSelectProfesional = async (pro: Profesional) => {
+  const handleSelectProfesional = useCallback((pro: Profesional) => {
+    // Abrimos el detalle sin esperar servicios; el modal los carga por su cuenta.
+    servicesRequestIdRef.current += 1;
     setSelectedPro(pro);
+    setSelectedProServices([]);
     setShowProModal(true);
-    const srvs = await getPublicServicesByProfessionalId(pro._id);
-    setSelectedProServices(srvs);
-  };
+  }, []);
+
+  const handleContact = useCallback((pro: Profesional) => {
+    setContactPro(pro);
+  }, []);
+
+  const handleRequest = useCallback((pro: Profesional) => {
+    setSelectedPro(pro);
+    setSelectedProServices([]);
+    setIsSolicitudModalVisible(true);
+
+    const requestId = ++servicesRequestIdRef.current;
+    void getPublicServicesByProfessionalId(pro._id)
+      .then((srvs) => {
+        if (requestId === servicesRequestIdRef.current) {
+          setSelectedProServices(srvs);
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     if (useGPS && coords) {
@@ -137,164 +239,169 @@ export default function BusquedaScreen() {
     }
   }, [coords, useGPS]);
 
-  const handleUseGPS = async () => {
+  const currentCriteria = useCallback(
+    (): SearchCriteria => ({
+      nombre: searchTerm,
+      profesion: selectedProfesion,
+      precioMin,
+      precioMax,
+      sortByPriceAsc,
+      direccion: manualAddress,
+      useGPS,
+      coords,
+    }),
+    [
+      searchTerm,
+      selectedProfesion,
+      precioMin,
+      precioMax,
+      sortByPriceAsc,
+      manualAddress,
+      useGPS,
+      coords,
+    ],
+  );
+
+  const runSearch = useCallback(
+    async (
+      criteria: SearchCriteria,
+      options: { coords?: Coords | null; requestLocation?: boolean } = {},
+    ) => {
+      const requestId = ++searchRequestIdRef.current;
+      let searchCoords =
+        options.coords !== undefined ? options.coords : criteria.coords;
+      const activeUseGPS = criteria.useGPS;
+
+      if (
+        activeUseGPS &&
+        !searchCoords &&
+        options.requestLocation !== false
+      ) {
+        setLoading(true);
+        searchCoords = await getCurrentLocation();
+        if (requestId !== searchRequestIdRef.current) return;
+        if (!searchCoords) {
+          setLoading(false);
+          setUseGPS(false);
+          Alert.alert(
+            "Ubicación necesaria",
+            "No pudimos obtener tu ubicación. Activá el GPS o usá dirección manual.",
+          );
+          return;
+        }
+      }
+
+      // Otra búsqueda más nueva ya tomó el control mientras se resolvía la
+      // ubicación: esta respuesta debe descartarse.
+      if (requestId !== searchRequestIdRef.current) return;
+
+      setLoading(true);
+      try {
+        const { items, fueraDeCobertura } =
+          await fetchProfessionalsWithFallback({
+            ...criteria,
+            coords: searchCoords,
+            useGPS: activeUseGPS,
+          });
+        if (requestId !== searchRequestIdRef.current) return;
+        setProfesionales(items);
+        setOutOfZone(fueraDeCobertura);
+      } catch (error) {
+        if (requestId !== searchRequestIdRef.current) return;
+        console.error("Error al buscar profesionales:", error);
+        Alert.alert("Error", "No se pudieron cargar los profesionales");
+        setProfesionales([]);
+      } finally {
+        if (requestId === searchRequestIdRef.current) {
+          setLoading(false);
+          setHasSearched(true);
+        }
+      }
+    },
+    [getCurrentLocation],
+  );
+
+  const buscarProfesionales = useCallback(
+    (overrides?: Partial<SearchCriteria>) =>
+      runSearch(
+        { ...currentCriteria(), ...overrides },
+        { requestLocation: true },
+      ),
+    [currentCriteria, runSearch],
+  );
+
+  const handleUseGPS = useCallback(async () => {
     setUseGPS(true);
     const current = await getCurrentLocation();
     if (!current) {
       setUseGPS(false);
       return;
     }
-    await buscarProfesionales(current, true);
-  };
+    void runSearch(
+      { ...currentCriteria(), useGPS: true, coords: current },
+      { coords: current },
+    );
+  }, [currentCriteria, getCurrentLocation, runSearch]);
+
+  const handleUseManualAddress = useCallback(() => {
+    setUseGPS(false);
+    setOutOfZone(false);
+  }, []);
 
   useEffect(() => {
+    let cancelled = false;
     const fetchProfesiones = async () => {
       try {
         const response = await apiClient("/api/profesiones");
         if (response.ok) {
           const data = await response.json();
           const result = data?.data ?? data;
-          setProfesiones(Array.isArray(result) ? result : []);
+          if (!cancelled) {
+            setProfesiones(Array.isArray(result) ? result : []);
+          }
         }
       } catch (error) {
         console.error("Error al cargar profesiones:", error);
-        setProfesiones([]);
+        if (!cancelled) setProfesiones([]);
+      } finally {
+        // Marcamos el catálogo como resuelto incluso si falló para no bloquear
+        // la búsqueda automática por oficio.
+        if (!cancelled) setProfesionesLoaded(true);
       }
     };
-    fetchProfesiones();
+    void fetchProfesiones();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
-  const handleUseManualAddress = () => {
-    setUseGPS(false);
-    setOutOfZone(false);
-  };
-
-  const fetchProfessionalsWithFallback = async (
-    searchCoords: Coords | null,
-    activeUseGPS: boolean,
-  ) => {
-    const buildParams = (includeCoords: boolean) => {
-      const params = new URLSearchParams();
-      if (searchTerm.trim()) params.append("nombre", searchTerm.trim());
-      if (includeCoords && searchCoords) {
-        params.append("lat", String(searchCoords.lat));
-        params.append("lng", String(searchCoords.lng));
-      }
-      if (!activeUseGPS && manualAddress.trim()) {
-        params.append("direccion", manualAddress.trim());
-      }
-      if (selectedProfesion) params.append("profesion", selectedProfesion);
-      if (precioMin.trim()) params.append("precioMin", precioMin.trim());
-      if (precioMax.trim()) params.append("precioMax", precioMax.trim());
-      if (sortByPriceAsc) params.append("sort", "precio_asc");
-      return params.toString();
-    };
-
-    const queryWithCoords = buildParams(activeUseGPS && Boolean(searchCoords));
-    const response = await apiClient(
-      `/api/profesionales/buscar${queryWithCoords ? `?${queryWithCoords}` : ""}`,
-    );
-    if (!response.ok) {
-      return { items: [] as Profesional[], fueraDeCobertura: false };
-    }
-
-    const data = await response.json();
-    let result: Profesional[] = Array.isArray(data?.data ?? data)
-      ? (data?.data ?? data)
-      : [];
-    const fueraDeCobertura = Boolean(data?.fueraDeCobertura);
-
-    // Fallback: if GPS coords were sent and backend returned 0 (e.g. professionals
-    // in DB without saved latitud/longitud), retry without lat/lng so they still appear.
-    if (
-      activeUseGPS &&
-      searchCoords &&
-      !fueraDeCobertura &&
-      result.length === 0
-    ) {
-      const fallbackQuery = buildParams(false);
-      const fallbackRes = await apiClient(
-        `/api/profesionales/buscar${fallbackQuery ? `?${fallbackQuery}` : ""}`,
-      );
-      if (fallbackRes.ok) {
-        const fallbackData = await fallbackRes.json();
-        const fallbackResult = fallbackData?.data ?? fallbackData;
-        if (Array.isArray(fallbackResult)) {
-          result = fallbackResult;
-        }
-      }
-    }
-
-    return { items: result, fueraDeCobertura };
-  };
-
-  const buscarProfesionales = async (
-    overrideCoords?: Coords | null,
-    overrideUseGPS?: boolean,
-  ) => {
-    const activeUseGPS = overrideUseGPS ?? useGPS;
-    let searchCoords = overrideCoords !== undefined ? overrideCoords : coords;
-
-    if (activeUseGPS && !searchCoords) {
-      setLoading(true);
-      searchCoords = await getCurrentLocation();
-      if (!searchCoords) {
-        setLoading(false);
-        setUseGPS(false);
-        Alert.alert(
-          "Ubicación necesaria",
-          "No pudimos obtener tu ubicación. Activá el GPS o usá dirección manual.",
-        );
-        return;
-      }
-    }
-
-    setLoading(true);
-    try {
-      const { items, fueraDeCobertura } = await fetchProfessionalsWithFallback(
-        searchCoords,
-        activeUseGPS,
-      );
-      setProfesionales(items);
-      setOutOfZone(fueraDeCobertura);
-    } catch (error) {
-      console.error("Error al buscar profesionales:", error);
-      Alert.alert("Error", "No se pudieron cargar los profesionales");
-      setProfesionales([]);
-    } finally {
-      setLoading(false);
-      setHasSearched(true);
-    }
-  };
-
   useEffect(() => {
-    if (!oficioParam) return;
-    setSearchTerm(oficioParam);
+    if (!oficioParam) {
+      autoSearchRef.current = null;
+      return;
+    }
+    // Esperamos el catálogo para enviar el ID de profesión desde la primera
+    // búsqueda y evitar el doble request al entrar desde Home.
+    if (!profesionesLoaded || autoSearchRef.current === oficioParam) return;
+
+    autoSearchRef.current = oficioParam;
     const match = profesiones.find(
       (p) => p.nombre.toLowerCase() === oficioParam.toLowerCase(),
     );
-    if (match) {
-      setSelectedProfesion(match._id);
-    }
-    buscarProfesionales();
-  }, [oficioParam, profesiones.length]);
+    const profesionId = match?._id ?? "";
+    setSearchTerm(oficioParam);
+    setSelectedProfesion(profesionId);
+    void runSearch(
+      { ...currentCriteria(), nombre: oficioParam, profesion: profesionId },
+      { requestLocation: true },
+    );
+  }, [oficioParam, profesionesLoaded, profesiones, currentCriteria, runSearch]);
 
   useEffect(() => {
     if (oficioParam || initialFetchDone.current) return;
     initialFetchDone.current = true;
-    const loadInitialProfessionals = async () => {
-      try {
-        const { items, fueraDeCobertura } =
-          await fetchProfessionalsWithFallback(coords, useGPS);
-        setProfesionales(items);
-        setOutOfZone(fueraDeCobertura);
-        setHasSearched(true);
-      } catch {
-        // Silent initial load failure; user can retry with Buscar
-      }
-    };
-    loadInitialProfessionals();
-  }, [oficioParam, coords]);
+    void runSearch(currentCriteria(), { requestLocation: false });
+  }, [oficioParam, currentCriteria, runSearch]);
 
   const profesionalesVisibles = useMemo(() => {
     if (!useGPS || !coords) return profesionales;
@@ -314,203 +421,47 @@ export default function BusquedaScreen() {
   const siguienteRadio = RADIOS_KM.find((r) => r > radioKm);
   const sinResultadosEnRadio =
     profesionales.length > 0 && profesionalesVisibles.length === 0;
-  const renderProfesional = ({ item }: { item: Profesional }) => (
-    <TouchableOpacity
-      activeOpacity={0.8}
-      onPress={() => handleSelectProfesional(item)}
-      style={[
-        styles.card,
-        {
-          backgroundColor: colors.backgroundElement,
-          borderColor: colors.backgroundSelected,
-        },
-      ]}
-    >
-      <View style={styles.cardHeader}>
-        <Image
-          source={{
-            uri:
-              item.usuario.fotoPerfil &&
-                !(
-                  Platform.OS === "web" &&
-                  item.usuario.fotoPerfil.startsWith("file://")
-                )
-                ? item.usuario.fotoPerfil
-                : `https://ui-avatars.com/api/?name=${encodeURIComponent(
-                  `${item.usuario.nombre} ${item.usuario.apellido}`,
-                )}`,
-          }}
-          style={styles.avatar}
-        />
-        <View style={styles.cardInfo}>
-          <Text style={[styles.name, { color: colors.text }]}>
-            {item.usuario.nombre} {item.usuario.apellido}
-          </Text>
-          <Text style={[styles.profesion, { color: colors.primary }]}>
-            {item.profesiones.map((p) => p.nombre).join(", ")}
-          </Text>
-          <View style={styles.metaRow}>
-            {item.usuario.calificacionPromedio !== undefined && (
-              <View style={styles.rating}>
-                <Ionicons name="star" size={14} color="#FBBF24" />
-                <Text style={[styles.metaText, { color: colors.textSecondary }]}>
-                  {item.usuario.calificacionPromedio.toFixed(1)}
-                </Text>
-              </View>
-            )}
-            {item.distanciaKm !== undefined && (
-              <Text style={[styles.metaText, { color: colors.textSecondary }]}>
-                • {item.distanciaKm.toFixed(1)} km
-              </Text>
-            )}
-          </View>
-        </View>
-      </View>
 
-      {/* CONTENEDOR INFERIOR: Precio y botones alineados sin texto suelto */}
-      <View
-        style={[
-          styles.cardFooterRow,
-          {
-            flexDirection: "row",
-            justifyContent: "space-between",
-            alignItems: "center",
-          },
-        ]}
-      >
-        {/* Bloque de Tarifa a la izquierda */}
-        <View>
-          {item.tarifaBase !== undefined ? (
-            <Text
-              style={[
-                styles.tarifa,
-                { color: colors.text, fontSize: 14, fontWeight: "bold" },
-              ]}
-            >
-              ${item.tarifaBase}/hora
-            </Text>
-          ) : (
-            <Text
-              style={[
-                styles.tarifaConsultar,
-                { color: colors.textSecondary, fontSize: 12 },
-              ]}
-            >
-              A convenir
-            </Text>
-          )}
-        </View>
+  const handleSearch = useCallback(() => {
+    void buscarProfesionales();
+  }, [buscarProfesionales]);
 
-        {item.usuario._id === usuario?.id || item._id === usuario?.id ? (
-          <View style={styles.cardSelfBadge}>
-            <Ionicons
-              name="person-circle-outline"
-              size={15}
-              color={colors.textSecondary}
-              style={{ marginRight: 4 }}
-            />
-            <Text
-              style={[styles.cardSelfBadgeText, { color: colors.textSecondary }]}
-            >
-              Tu perfil
-            </Text>
-          </View>
-        ) : (
-          <View style={{ flexDirection: "row", gap: 6, alignItems: "center" }}>
-            {/* Botón Contactar */}
-            <TouchableOpacity
-              style={[
-                styles.cardContactBtn,
-                {
-                  paddingHorizontal: 10,
-                  paddingVertical: 8,
-                  minWidth: 85,
-                },
-              ]}
-              onPress={(e: any) => {
-                e.stopPropagation?.();
-                setContactPro(item);
-              }}
-              activeOpacity={0.85}
-            >
-              <Ionicons
-                name="chatbubble-ellipses"
-                size={13}
-                color="#FFFFFF"
-                style={{ marginRight: 3 }}
-              />
-              <Text style={[styles.cardContactBtnText, { fontSize: 12 }]}>
-                Contactar
-              </Text>
-            </TouchableOpacity>
+  const handleToggleFilters = useCallback(() => {
+    setShowFilters((prev) => !prev);
+  }, []);
 
-            {/* Botón Solicitar*/}
-            <TouchableOpacity
-              style={[
-                styles.cardContactBtn,
-                {
-                  backgroundColor: "#FFB74D",
-                  borderWidth: 0,
-                  paddingHorizontal: 10,
-                  paddingVertical: 8,
-                  minWidth: 85,
-                },
-              ]}
-              onPress={(e: any) => {
-                e.stopPropagation?.();
+  const handleToggleSort = useCallback(() => {
+    setSortByPriceAsc((prev) => !prev);
+  }, []);
 
-                setSelectedPro(item);
+  const handleApplyFilters = useCallback(() => {
+    setShowFilters(false);
+    void buscarProfesionales();
+  }, [buscarProfesionales]);
 
-                getPublicServicesByProfessionalId(item._id).then((srvs) => {
-                  setSelectedProServices(srvs);
-                  setIsSolicitudModalVisible(true);
-                });
-              }}
-              activeOpacity={0.85}
-            >
-              <Ionicons
-                name="calendar-outline"
-                size={13}
-                color="#121826"
-                style={{ marginRight: 3 }}
-              />
-              <Text
-                style={[
-                  styles.cardContactBtnText,
-                  { color: "#121826", fontWeight: "bold", fontSize: 12 },
-                ]}
-              >
-                Solicitar
-              </Text>
-            </TouchableOpacity>
-          </View>
-        )}
-      </View>
-    </TouchableOpacity>
+  const renderProfesional = useCallback(
+    ({ item }: { item: Profesional }) => (
+      <ProfessionalCard
+        professional={item}
+        colors={colors}
+        currentUserId={usuario?.id}
+        onSelect={handleSelectProfesional}
+        onContact={handleContact}
+        onRequest={handleRequest}
+      />
+    ),
+    [
+      colors,
+      usuario?.id,
+      handleSelectProfesional,
+      handleContact,
+      handleRequest,
+    ],
   );
 
-  return (
-    <View
-      style={[
-        styles.container,
-        {
-          backgroundColor: colors.background,
-          paddingTop: insets.top + 20,
-        },
-      ]}
-    >
-      {loading ? (
-        <View style={styles.loadingContainer}>
-          <ActivityIndicator size="large" color={colors.primary} />
-        </View>
-      ) : (
-        <FlatList
-          data={profesionalesVisibles}
-          renderItem={renderProfesional}
-          keyExtractor={(item) => item._id}
-          contentContainerStyle={styles.listContent}
-          ListHeaderComponent={
-            <View style={styles.headerSection}>
+  const listHeader = useMemo(
+    () => (
+      <View style={styles.headerSection}>
               <View style={styles.titleHeader}>
                 <Text
                   style={[
@@ -760,7 +711,7 @@ export default function BusquedaScreen() {
                   placeholderTextColor={colors.textSecondary}
                   value={searchTerm}
                   onChangeText={setSearchTerm}
-                  onSubmitEditing={() => buscarProfesionales()}
+                  onSubmitEditing={handleSearch}
                   returnKeyType="search"
                 />
               </View>
@@ -770,7 +721,7 @@ export default function BusquedaScreen() {
                   styles.searchButton,
                   { backgroundColor: colors.primary },
                 ]}
-                onPress={() => buscarProfesionales()}
+                onPress={handleSearch}
               >
                 <Text style={styles.searchButtonText}>Buscar</Text>
               </TouchableOpacity>
@@ -783,7 +734,7 @@ export default function BusquedaScreen() {
                     borderColor: colors.backgroundSelected,
                   },
                 ]}
-                onPress={() => setShowFilters(!showFilters)}
+                onPress={handleToggleFilters}
               >
                 <Ionicons
                   name="options-outline"
@@ -926,7 +877,7 @@ export default function BusquedaScreen() {
                         borderColor: colors.backgroundSelected,
                       },
                     ]}
-                    onPress={() => setSortByPriceAsc((prev) => !prev)}
+                    onPress={handleToggleSort}
                   >
                     <Ionicons
                       name={sortByPriceAsc ? "checkbox" : "square-outline"}
@@ -943,19 +894,66 @@ export default function BusquedaScreen() {
                       styles.applyButton,
                       { backgroundColor: colors.primary },
                     ]}
-                    onPress={() => {
-                      setShowFilters(false);
-                      buscarProfesionales();
-                    }}
+                    onPress={handleApplyFilters}
                   >
                     <Text style={styles.searchButtonText}>Aplicar filtros</Text>
                   </TouchableOpacity>
                 </View>
               )}
-            </View>
-          }
-          ListEmptyComponent={
-            hasSearched ? (
+      </View>
+    ),
+    [
+      colors,
+      isDark,
+      profesionalesVisibles,
+      useGPS,
+      coords,
+      radioKm,
+      locationLoading,
+      permission,
+      outOfZone,
+      manualAddress,
+      searchTerm,
+      profesiones,
+      selectedProfesion,
+      showFilters,
+      precioMin,
+      precioMax,
+      sortByPriceAsc,
+      handleUseGPS,
+      handleUseManualAddress,
+      handleSearch,
+      handleToggleFilters,
+      handleToggleSort,
+      handleApplyFilters,
+      handleSelectProfesional,
+    ],
+  );
+
+  return (
+    <View
+      style={[
+        styles.container,
+        {
+          backgroundColor: colors.background,
+          paddingTop: insets.top + 20,
+        },
+      ]}
+    >
+      <FlatList
+        data={profesionalesVisibles}
+        renderItem={renderProfesional}
+        keyExtractor={profesionalKeyExtractor}
+        contentContainerStyle={styles.listContent}
+        ListHeaderComponent={listHeader}
+        initialNumToRender={6}
+        maxToRenderPerBatch={8}
+        windowSize={7}
+        removeClippedSubviews={Platform.OS === "android"}
+        ListEmptyComponent={
+          loading ? (
+            <ProfessionalListSkeleton colors={colors} />
+          ) : hasSearched ? (
               outOfZone ? (
                 <View style={styles.emptyContainer}>
                   <Ionicons
@@ -1033,8 +1031,31 @@ export default function BusquedaScreen() {
                 </Text>
               </View>
             )
-          }
-        />
+        }
+      />
+
+      {loading && (
+        <View
+          pointerEvents="none"
+          style={[styles.loadingOverlay, { bottom: insets.bottom + 20 }]}
+        >
+          <View
+            style={[
+              styles.loadingPill,
+              {
+                backgroundColor: colors.backgroundElement,
+                borderColor: colors.backgroundSelected,
+              },
+            ]}
+          >
+            <ActivityIndicator size="small" color={colors.primary} />
+            <Text
+              style={[styles.loadingPillText, { color: colors.textSecondary }]}
+            >
+              Buscando...
+            </Text>
+          </View>
+        </View>
       )}
 
       {selectedPro && (
@@ -1163,9 +1184,295 @@ export default function BusquedaScreen() {
   );
 }
 
+interface ProfessionalCardProps {
+  professional: Profesional;
+  colors: ReturnType<typeof useTheme>;
+  currentUserId?: string;
+  onSelect: (pro: Profesional) => void;
+  onContact: (pro: Profesional) => void;
+  onRequest: (pro: Profesional) => void;
+}
+
+const ProfessionalCard = React.memo(function ProfessionalCard({
+  professional,
+  colors,
+  currentUserId,
+  onSelect,
+  onContact,
+  onRequest,
+}: ProfessionalCardProps) {
+  const isSelf =
+    professional.usuario._id === currentUserId ||
+    professional._id === currentUserId;
+
+  return (
+    <TouchableOpacity
+      activeOpacity={0.8}
+      onPress={() => onSelect(professional)}
+      style={[
+        styles.card,
+        {
+          backgroundColor: colors.backgroundElement,
+          borderColor: colors.backgroundSelected,
+        },
+      ]}
+    >
+      <View style={styles.cardHeader}>
+        <Image
+          source={{
+            uri:
+              professional.usuario.fotoPerfil &&
+              !(
+                Platform.OS === "web" &&
+                professional.usuario.fotoPerfil.startsWith("file://")
+              )
+                ? professional.usuario.fotoPerfil
+                : `https://ui-avatars.com/api/?name=${encodeURIComponent(
+                    `${professional.usuario.nombre} ${professional.usuario.apellido}`,
+                  )}`,
+          }}
+          style={styles.avatar}
+        />
+        <View style={styles.cardInfo}>
+          <Text style={[styles.name, { color: colors.text }]}>
+            {professional.usuario.nombre} {professional.usuario.apellido}
+          </Text>
+          <Text style={[styles.profesion, { color: colors.primary }]}>
+            {professional.profesiones.map((p) => p.nombre).join(", ")}
+          </Text>
+          <View style={styles.metaRow}>
+            {professional.usuario.calificacionPromedio !== undefined && (
+              <View style={styles.rating}>
+                <Ionicons name="star" size={14} color="#FBBF24" />
+                <Text style={[styles.metaText, { color: colors.textSecondary }]}>
+                  {professional.usuario.calificacionPromedio.toFixed(1)}
+                </Text>
+              </View>
+            )}
+            {professional.distanciaKm !== undefined && (
+              <Text style={[styles.metaText, { color: colors.textSecondary }]}>
+                • {professional.distanciaKm.toFixed(1)} km
+              </Text>
+            )}
+          </View>
+        </View>
+      </View>
+
+      <View
+        style={[
+          styles.cardFooterRow,
+          {
+            flexDirection: "row",
+            justifyContent: "space-between",
+            alignItems: "center",
+          },
+        ]}
+      >
+        <View>
+          {professional.tarifaBase !== undefined ? (
+            <Text
+              style={[
+                styles.tarifa,
+                { color: colors.text, fontSize: 14, fontWeight: "bold" },
+              ]}
+            >
+              ${professional.tarifaBase}/hora
+            </Text>
+          ) : (
+            <Text
+              style={[
+                styles.tarifaConsultar,
+                { color: colors.textSecondary, fontSize: 12 },
+              ]}
+            >
+              A convenir
+            </Text>
+          )}
+        </View>
+
+        {isSelf ? (
+          <View style={styles.cardSelfBadge}>
+            <Ionicons
+              name="person-circle-outline"
+              size={15}
+              color={colors.textSecondary}
+              style={{ marginRight: 4 }}
+            />
+            <Text
+              style={[styles.cardSelfBadgeText, { color: colors.textSecondary }]}
+            >
+              Tu perfil
+            </Text>
+          </View>
+        ) : (
+          <View style={{ flexDirection: "row", gap: 6, alignItems: "center" }}>
+            <TouchableOpacity
+              style={[
+                styles.cardContactBtn,
+                {
+                  paddingHorizontal: 10,
+                  paddingVertical: 8,
+                  minWidth: 85,
+                },
+              ]}
+              onPress={(e: any) => {
+                e.stopPropagation?.();
+                onContact(professional);
+              }}
+              activeOpacity={0.85}
+            >
+              <Ionicons
+                name="chatbubble-ellipses"
+                size={13}
+                color="#FFFFFF"
+                style={{ marginRight: 3 }}
+              />
+              <Text style={[styles.cardContactBtnText, { fontSize: 12 }]}>
+                Contactar
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[
+                styles.cardContactBtn,
+                {
+                  backgroundColor: "#FFB74D",
+                  borderWidth: 0,
+                  paddingHorizontal: 10,
+                  paddingVertical: 8,
+                  minWidth: 85,
+                },
+              ]}
+              onPress={(e: any) => {
+                e.stopPropagation?.();
+                onRequest(professional);
+              }}
+              activeOpacity={0.85}
+            >
+              <Ionicons
+                name="calendar-outline"
+                size={13}
+                color="#121826"
+                style={{ marginRight: 3 }}
+              />
+              <Text
+                style={[
+                  styles.cardContactBtnText,
+                  { color: "#121826", fontWeight: "bold", fontSize: 12 },
+                ]}
+              >
+                Solicitar
+              </Text>
+            </TouchableOpacity>
+          </View>
+        )}
+      </View>
+    </TouchableOpacity>
+  );
+});
+
+const SkeletonCard = React.memo(function SkeletonCard({
+  colors,
+}: {
+  colors: ReturnType<typeof useTheme>;
+}) {
+  return (
+    <View
+      style={[
+        styles.card,
+        {
+          backgroundColor: colors.backgroundElement,
+          borderColor: colors.backgroundSelected,
+        },
+      ]}
+    >
+      <View style={styles.cardHeader}>
+        <View style={[styles.avatar, { backgroundColor: colors.backgroundSelected }]} />
+        <View style={styles.cardInfo}>
+          <View
+            style={[
+              styles.skeletonLine,
+              {
+                width: "70%",
+                backgroundColor: colors.backgroundSelected,
+              },
+            ]}
+          />
+          <View
+            style={[
+              styles.skeletonLine,
+              {
+                width: "45%",
+                backgroundColor: colors.backgroundSelected,
+              },
+            ]}
+          />
+          <View
+            style={[
+              styles.skeletonLine,
+              {
+                width: "30%",
+                backgroundColor: colors.backgroundSelected,
+              },
+            ]}
+          />
+        </View>
+      </View>
+      <View style={styles.cardFooterRow}>
+        <View
+          style={[
+            styles.skeletonLine,
+            { width: 90, backgroundColor: colors.backgroundSelected },
+          ]}
+        />
+        <View
+          style={[
+            styles.skeletonBtn,
+            { backgroundColor: colors.backgroundSelected },
+          ]}
+        />
+      </View>
+    </View>
+  );
+});
+
+const ProfessionalListSkeleton = React.memo(function ProfessionalListSkeleton({
+  colors,
+}: {
+  colors: ReturnType<typeof useTheme>;
+}) {
+  return (
+    <View>
+      {[0, 1, 2].map((index) => (
+        <SkeletonCard key={index} colors={colors} />
+      ))}
+    </View>
+  );
+});
+
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  loadingContainer: { flex: 1, justifyContent: "center", alignItems: "center" },
+  loadingOverlay: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    alignItems: "center",
+  },
+  loadingPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 999,
+    borderWidth: 1,
+    shadowColor: "#000000",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.12,
+    shadowRadius: 4,
+    elevation: 3,
+  },
+  loadingPillText: { fontSize: 13, fontWeight: "600" },
   listContent: { paddingHorizontal: 16, paddingBottom: 40 },
   headerSection: { gap: 12, marginBottom: 12 },
   titleHeader: { paddingHorizontal: 8, marginBottom: 4 },
@@ -1228,6 +1535,8 @@ const styles = StyleSheet.create({
   card: { borderRadius: 12, borderWidth: 1, padding: 16, marginBottom: 12 },
   cardHeader: { flexDirection: "row", gap: 12, marginBottom: 8 },
   avatar: { width: 50, height: 50, borderRadius: 25 },
+  skeletonLine: { height: 12, borderRadius: 6, marginBottom: 6 },
+  skeletonBtn: { width: 120, height: 30, borderRadius: 8 },
   cardInfo: { flex: 1, gap: 4 },
   name: { fontSize: 16, fontWeight: "600" },
   profesion: { fontSize: 14, fontWeight: "500" },
