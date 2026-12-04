@@ -226,16 +226,7 @@ export default function CallScreen() {
 
       {/* ÁREA DE VIDEO REMOTO (PANTALLA COMPLETA) */}
       <View style={styles.remoteVideoContainer}>
-        {DailyMediaView && isRemoteVideoActive ? (
-          <DailyMediaView
-            videoTrack={remoteVideoTrack}
-            audioTrack={remoteAudioTrack}
-            mirror={false}
-            zOrder={0}
-            objectFit="cover"
-            style={StyleSheet.absoluteFill}
-          />
-        ) : (
+        {!isRemoteVideoActive && (
           <View style={styles.remotePlaceholder}>
             <View style={styles.avatarBorderGlow}>
               {otherAvatar ? (
@@ -263,6 +254,19 @@ export default function CallScreen() {
               <ActivityIndicator size="large" color="#00BFA5" style={{ marginTop: 20 }} />
             )}
           </View>
+        )}
+
+        {/* Se mantiene montado mientras haya audio, aunque la cámara remota se
+            apague, para no cortar el audio al cambiar el track de video. */}
+        {DailyMediaView && (isRemoteVideoActive || remoteAudioTrack) && (
+          <DailyMediaView
+            videoTrack={isRemoteVideoActive ? remoteVideoTrack : null}
+            audioTrack={remoteAudioTrack}
+            mirror={false}
+            zOrder={0}
+            objectFit="cover"
+            style={StyleSheet.absoluteFill}
+          />
         )}
       </View>
 
