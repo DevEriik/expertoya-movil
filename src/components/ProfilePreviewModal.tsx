@@ -3,7 +3,10 @@ import { useAuth } from "@/context/AuthContext";
 import { useTheme } from "@/hooks/use-theme";
 import { ServicioPublicadoItem } from "@/types/service";
 import { apiClient } from "@/utils/api";
-import { getServices } from "@/utils/servicesStorage";
+import {
+  getServices,
+  getPublicServicesByProfessionalId,
+} from "@/utils/servicesStorage";
 import { Ionicons } from '@/components/ui/VectorIcons';
 import React, { useEffect, useState } from "react";
 import {
@@ -97,6 +100,7 @@ export default function ProfilePreviewModal({
   const [activeServices, setActiveServices] = useState<ServicioPublicadoItem[]>(
     servicios || [],
   );
+  const [cargandoServicios, setCargandoServicios] = useState(false);
   const [selectedDetailService, setSelectedDetailService] =
     useState<ServicioPublicadoItem | null>(null);
 
@@ -260,14 +264,38 @@ export default function ProfilePreviewModal({
   };
 
   useEffect(() => {
+    if (!visible) return;
+
     if (servicios && servicios.length > 0) {
       setActiveServices(servicios.filter((s) => s.servicio_activo));
-    } else {
-      getServices().then((list) => {
-        setActiveServices(list.filter((s) => s.servicio_activo));
-      });
+      setCargandoServicios(false);
+      return;
     }
-  }, [servicios, visible]);
+
+    // Perfil público: los servicios se piden acá, al abrir el modal, para no
+    // retrasar la apertura. Perfil propio: se leen del storage local.
+    const esPerfilPublico = Boolean(profesionalId) && !onConfirmSave;
+    let cancelled = false;
+    setActiveServices([]);
+    setCargandoServicios(true);
+
+    (async () => {
+      try {
+        const list = esPerfilPublico
+          ? await getPublicServicesByProfessionalId(profesionalId)
+          : await getServices();
+        if (!cancelled) {
+          setActiveServices(list.filter((s) => s.servicio_activo));
+        }
+      } finally {
+        if (!cancelled) setCargandoServicios(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [servicios, visible, profesionalId, onConfirmSave]);
 
   const nombreCompleto =
     `${nombre.trim()} ${apellido.trim()}`.trim() || "Tu Nombre";
@@ -776,7 +804,29 @@ export default function ProfilePreviewModal({
               </Text>
             </View>
 
-            {activeServices.length === 0 ? (
+            {cargandoServicios && activeServices.length === 0 ? (
+              <View
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 8,
+                  marginVertical: 8,
+                }}
+              >
+                <ActivityIndicator
+                  size="small"
+                  color={isDark ? "#FFB74D" : "#FF8C00"}
+                />
+                <Text
+                  style={{
+                    color: isDark ? "#94A3B8" : "#60646C",
+                    fontSize: 13,
+                  }}
+                >
+                  Cargando servicios...
+                </Text>
+              </View>
+            ) : activeServices.length === 0 ? (
               <Text
                 style={{
                   color: isDark ? "#94A3B8" : "#60646C",
