@@ -1,6 +1,6 @@
 import { Image, StyleSheet, View } from 'react-native';
 import BootSplash from 'react-native-bootsplash';
-import { useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import Animated, { Easing, Keyframe } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
@@ -30,6 +30,18 @@ const splashKeyframe = new Keyframe({
 export function AnimatedSplashOverlay() {
   const [animate, setAnimate] = useState(false);
   const [visible, setVisible] = useState(true);
+  // onLayout puede dispararse más de una vez antes del primer render con
+  // animación: el splash nativo se oculta una única vez.
+  const hiddenRef = useRef(false);
+
+  const handleLayout = useCallback(() => {
+    if (hiddenRef.current) return;
+    hiddenRef.current = true;
+
+    BootSplash.hide({ fade: true }).finally(() => {
+      setAnimate(true);
+    });
+  }, []);
 
   if (!visible) return null;
 
@@ -47,13 +59,7 @@ export function AnimatedSplashOverlay() {
       {image}
     </Animated.View>
   ) : (
-    <View
-      onLayout={() => {
-        BootSplash.hide({ fade: true }).finally(() => {
-          setAnimate(true);
-        });
-      }}
-      style={styles.splashOverlay}>
+    <View onLayout={handleLayout} style={styles.splashOverlay}>
       {image}
     </View>
   );
