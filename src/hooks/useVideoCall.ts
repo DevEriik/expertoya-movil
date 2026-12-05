@@ -356,17 +356,29 @@ export function useVideoCall({
         if (backgroundTimerRef.current) {
           clearTimeout(backgroundTimerRef.current);
           backgroundTimerRef.current = null;
-          console.log('[useVideoCall] App volvió a primer plano, cancelando corte.');
+          if (__DEV__) {
+            console.log(
+              '[useVideoCall] App volvió a primer plano, cancelando corte.',
+            );
+          }
         }
       } else if (
         appStateRef.current === 'active' &&
         nextAppState === 'background' &&
         !isHangingUpRef.current
       ) {
-        console.log('[useVideoCall] App en background -> Iniciando temporizador de corte (10s)');
+        if (__DEV__) {
+          console.log(
+            '[useVideoCall] App en background -> Iniciando temporizador de corte (10s)',
+          );
+        }
         if (backgroundTimerRef.current) clearTimeout(backgroundTimerRef.current);
         backgroundTimerRef.current = setTimeout(() => {
-          console.log('[useVideoCall] Tiempo en background excedido -> Ejecutando teardown automático');
+          if (__DEV__) {
+            console.log(
+              '[useVideoCall] Tiempo en background excedido -> Ejecutando teardown automático',
+            );
+          }
           handleHangUp();
         }, 10000);
       }

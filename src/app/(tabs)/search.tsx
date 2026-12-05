@@ -1162,10 +1162,12 @@ export default function BusquedaScreen() {
               franjaHoraria: data.franjaHoraria || "A coordinar",
             };
 
-            console.log(
-              "🚀 Enviando petición al backend con payload:",
-              payload,
-            );
+            if (__DEV__) {
+              console.log(
+                "🚀 Enviando petición al backend con payload:",
+                payload,
+              );
+            }
 
             // 4. Enviamos la petición real a tu base de datos
             const response = await apiClient("/api/solicitudes", {
@@ -1174,9 +1176,11 @@ export default function BusquedaScreen() {
             });
 
             if (response.ok) {
-              console.log(
-                "✅ ¡Solicitud guardada en la base de datos exitosamente!",
-              );
+              if (__DEV__) {
+                console.log(
+                  "✅ ¡Solicitud guardada en la base de datos exitosamente!",
+                );
+              }
               Alert.alert("Éxito", "La solicitud se ha enviado correctamente.");
               setIsSolicitudModalVisible(false);
             } else {

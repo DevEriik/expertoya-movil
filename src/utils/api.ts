@@ -228,41 +228,53 @@ export const apiClient = async (endpoint: string, options: ApiOptions = {}) => {
   const policy =
     isGet && !bypassCache ? getCachePolicy(endpoint) : null;
 
-  if (isGet) {
-    if (policy) {
-      const cached = await readCacheEntry(cacheKey, Boolean(policy.persist));
-      if (cached) {
-        const now = Date.now();
+  // Instrumentación solo en desarrollo: no añade overhead en release ni
+  // registra tokens, headers ni cuerpos de request/response.
+  const devStartedAt = __DEV__ ? Date.now() : 0;
 
-        // Dato fresco: responder sin red.
-        if (now < cached.expiresAt) {
-          return createCachedResponse(cached);
-        }
+  try {
+    if (isGet) {
+      if (policy) {
+        const cached = await readCacheEntry(cacheKey, Boolean(policy.persist));
+        if (cached) {
+          const now = Date.now();
 
-        // Dato stale: responder ya y revalidar en segundo plano.
-        if (now < cached.staleUntil) {
-          void dedupeGet(endpoint, requestOptions, cacheKey, policy).catch(
-            () => {},
-          );
-          return createCachedResponse(cached);
+          // Dato fresco: responder sin red.
+          if (now < cached.expiresAt) {
+            return createCachedResponse(cached);
+          }
+
+          // Dato stale: responder ya y revalidar en segundo plano.
+          if (now < cached.staleUntil) {
+            void dedupeGet(endpoint, requestOptions, cacheKey, policy).catch(
+              () => {},
+            );
+            return createCachedResponse(cached);
+          }
         }
       }
+
+      return dedupeGet(endpoint, requestOptions, cacheKey, policy);
     }
 
-    return dedupeGet(endpoint, requestOptions, cacheKey, policy);
+    const response = await performFetch(endpoint, requestOptions);
+
+    if (response.ok) {
+      // Una mutación puede afectar listas, perfiles o catálogos. La invalidación
+      // incrementa la generación para que requests GET en vuelo no escriban
+      // datos viejos en caché.
+      inFlightGetRequests.clear();
+      void invalidateApiCache(endpoint);
+    }
+
+    return response;
+  } finally {
+    if (__DEV__) {
+      const path = endpoint.split("?")[0];
+      const duration = Date.now() - devStartedAt;
+      console.log(`[api] ${method} ${path} ${duration}ms`);
+    }
   }
-
-  const response = await performFetch(endpoint, requestOptions);
-
-  if (response.ok) {
-    // Una mutación puede afectar listas, perfiles o catálogos. La invalidación
-    // incrementa la generación para que requests GET en vuelo no escriban
-    // datos viejos en caché.
-    inFlightGetRequests.clear();
-    void invalidateApiCache(endpoint);
-  }
-
-  return response;
 };
 
 /**

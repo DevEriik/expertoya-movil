@@ -1,8 +1,10 @@
 import * as Notifications from "@/utils/safeNotifications";
 import React, {
   createContext,
+  useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -69,8 +71,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   const [token, setToken] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const sessionEpochRef = useRef(0);
+  const usuarioRef = useRef<Usuario | null>(null);
 
-  const refreshProfile = async (base: Usuario) => {
+  useEffect(() => {
+    usuarioRef.current = usuario;
+  }, [usuario]);
+
+  const refreshProfile = useCallback(async (base: Usuario) => {
     const epoch = sessionEpochRef.current;
     try {
       const res = await apiClient("/api/auth/me");
@@ -88,9 +95,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       setUsuario(normalized);
       await saveSessionHint(normalized);
     } catch (error) {
-      console.warn("[AuthContext] No se pudo refrescar perfil en inicio:", error);
+      if (__DEV__) {
+        console.warn(
+          "[AuthContext] No se pudo refrescar perfil en inicio:",
+          error,
+        );
+      }
     }
-  };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -200,13 +212,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     let subscription: Notifications.Subscription | null = null;
     const task = InteractionManager.runAfterInteractions(() => {
       registerPushToken().catch((error) => {
-        console.warn("No se pudo registrar el token push:", error);
+        if (__DEV__) {
+          console.warn("No se pudo registrar el token push:", error);
+        }
       });
 
       try {
         subscription = Notifications.addPushTokenListener(() => {
           registerPushToken({ force: true }).catch((error) => {
-            console.warn("No se pudo refrescar el token push:", error);
+            if (__DEV__) {
+              console.warn("No se pudo refrescar el token push:", error);
+            }
           });
         });
       } catch {}
@@ -218,7 +234,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     };
   }, [token]);
 
-  const login = async (newToken: string, newUsuario: Usuario) => {
+  const login = useCallback(async (newToken: string, newUsuario: Usuario) => {
     sessionEpochRef.current += 1;
     const normalizedUsuario = {
       ...newUsuario,
@@ -236,11 +252,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       saveToken("auth_token", newToken),
       saveSessionHint(normalizedUsuario),
     ]);
-  };
+  }, []);
 
-  const logout = async () => {
+  const logout = useCallback(async () => {
     sessionEpochRef.current += 1;
-    const loggedUserId = usuario?.id ?? null;
+    const loggedUserId = usuarioRef.current?.id ?? null;
     try {
       const currentToken = getAuthToken();
       if (currentToken) {
@@ -252,7 +268,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         });
       }
     } catch (e) {
-      console.log("Error al desloguear del backend", e);
+      if (__DEV__) {
+        console.warn("No se pudo desloguear del backend", e);
+      }
     } finally {
       clearAuthToken();
       setToken(null);
@@ -275,12 +293,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         Notifications.setBadgeCountAsync(0).catch(() => {}),
       ]);
     }
-  };
+  }, []);
+
+  const value = useMemo(
+    () => ({ usuario, token, isLoading, login, logout }),
+    [usuario, token, isLoading, login, logout],
+  );
 
   return (
-    <AuthContext.Provider value={{ usuario, token, isLoading, login, logout }}>
-      {children}
-    </AuthContext.Provider>
+    <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
   );
 };
 

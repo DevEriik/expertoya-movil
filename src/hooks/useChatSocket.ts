@@ -136,7 +136,9 @@ export const useChatSocket = ({ solicitudId, userId, token }: UseChatSocketParam
     setActiveChatSolicitudId(solicitudId);
 
     socket.on('connect', () => {
-      console.log('🟢 Socket conectado a la sala de chat');
+      if (__DEV__) {
+        console.log('🟢 Socket conectado a la sala de chat');
+      }
       socket.emit('join_solicitud', { solicitud_id: solicitudId });
     });
 
@@ -281,7 +283,12 @@ export const useChatSocket = ({ solicitudId, userId, token }: UseChatSocketParam
     });
 
     socket.on('call:invite', (invitation: VideoCallInvitation) => {
-      console.log('📞 [useChatSocket] Invitación de llamada recibida:', invitation);
+      if (__DEV__) {
+        console.log(
+          '📞 [useChatSocket] Invitación de llamada recibida:',
+          invitation,
+        );
+      }
       setLlamadaEntrante(invitation);
     });
 

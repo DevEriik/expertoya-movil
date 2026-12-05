@@ -91,7 +91,9 @@ export default function AccountDetailsScreen() {
             }));
           }
         } catch {
-          console.log("Error al cargar el perfil.");
+          if (__DEV__) {
+            console.log("Error al cargar el perfil.");
+          }
         }
       };
 
@@ -107,7 +109,9 @@ export default function AccountDetailsScreen() {
             setSolicitudesCount(pendientes.length);
           }
         } catch (e) {
-          console.log("Error al cargar contador de solicitudes:", e);
+          if (__DEV__) {
+            console.log("Error al cargar contador de solicitudes:", e);
+          }
         }
       };
 
@@ -128,7 +132,9 @@ export default function AccountDetailsScreen() {
             });
           }
         } catch (e) {
-          console.log("Error al cargar servicios:", e);
+          if (__DEV__) {
+            console.log("Error al cargar servicios:", e);
+          }
         }
       };
 
