@@ -51,12 +51,16 @@ export async function pickImageFromLibrary(options?: {
   allowsMultipleSelection?: boolean;
   mediaType?: 'photo' | 'video' | 'mixed';
   includeBase64?: boolean;
+  maxWidth?: number;
+  maxHeight?: number;
 }): Promise<MediaPickerResult> {
   const libOptions: ImageLibraryOptions = {
     mediaType: options?.mediaType ?? 'photo',
     quality: (options?.quality ?? 0.8) as ImageLibraryOptions['quality'],
     selectionLimit: options?.allowsMultipleSelection ? 5 : 1,
     includeBase64: options?.includeBase64 ?? false,
+    ...(options?.maxWidth ? { maxWidth: options.maxWidth } : {}),
+    ...(options?.maxHeight ? { maxHeight: options.maxHeight } : {}),
   };
 
   const res = await rnLaunchImageLibrary(libOptions);
@@ -86,6 +90,8 @@ export async function pickImageFromLibrary(options?: {
 export async function takePhotoWithCamera(options?: {
   quality?: number;
   includeBase64?: boolean;
+  maxWidth?: number;
+  maxHeight?: number;
 }): Promise<MediaPickerResult> {
   const hasPerm = await requestCameraPermission();
   if (!hasPerm) {
@@ -97,6 +103,8 @@ export async function takePhotoWithCamera(options?: {
     quality: (options?.quality ?? 0.8) as CameraOptions['quality'],
     includeBase64: options?.includeBase64 ?? false,
     saveToPhotos: false,
+    ...(options?.maxWidth ? { maxWidth: options.maxWidth } : {}),
+    ...(options?.maxHeight ? { maxHeight: options.maxHeight } : {}),
   };
 
   const res = await rnLaunchCamera(camOptions);
@@ -168,6 +176,8 @@ export type ImagePickerOptions = {
   allowsMultipleSelection?: boolean;
   base64?: boolean;
   exif?: boolean;
+  maxWidth?: number;
+  maxHeight?: number;
 };
 
 export const ImagePicker = {
@@ -189,11 +199,15 @@ export const ImagePicker = {
       quality: options?.quality,
       allowsMultipleSelection: options?.allowsMultipleSelection,
       includeBase64: options?.base64,
+      maxWidth: options?.maxWidth,
+      maxHeight: options?.maxHeight,
     }),
   launchCameraAsync: (options?: ImagePickerOptions) =>
     takePhotoWithCamera({
       quality: options?.quality,
       includeBase64: options?.base64,
+      maxWidth: options?.maxWidth,
+      maxHeight: options?.maxHeight,
     }),
   getPendingResultAsync: async (): Promise<MediaPickerResult | null> => null,
 };
@@ -208,6 +222,8 @@ export namespace ImagePicker {
     allowsMultipleSelection?: boolean;
     base64?: boolean;
     exif?: boolean;
+    maxWidth?: number;
+    maxHeight?: number;
   };
 }
 

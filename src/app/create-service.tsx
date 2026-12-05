@@ -56,6 +56,72 @@ const SUGGESTED_DURATIONS = [
   "2 a 3 días",
 ];
 
+/**
+ * El endpoint de servicios recibe JSON con strings, por lo que las fotos
+ * viajan como data URI. El picker aplica resize/compresión antes de generar
+ * el base64 para no codificar la foto original sin procesar.
+ */
+const MAX_UPLOAD_IMAGE_WIDTH = 1280;
+const UPLOAD_IMAGE_QUALITY = 0.7;
+
+const blobToDataUri = (blob: Blob): Promise<string> =>
+  new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => resolve(String(reader.result || ""));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+
+const compressWebImage = async (uri: string): Promise<string> => {
+  if (Platform.OS !== "web" || typeof document === "undefined") return uri;
+
+  let source = uri;
+  if (source.startsWith("blob:")) {
+    try {
+      const response = await fetch(source);
+      source = await blobToDataUri(await response.blob());
+    } catch {
+      return uri;
+    }
+  }
+
+  return new Promise((resolve) => {
+    const image = document.createElement("img");
+    image.onload = () => {
+      try {
+        const naturalWidth = image.naturalWidth || image.width;
+        const naturalHeight = image.naturalHeight || image.height;
+        const maxSide = Math.max(naturalWidth, naturalHeight);
+        if (!maxSide) {
+          resolve(source);
+          return;
+        }
+
+        const scale = Math.min(1, MAX_UPLOAD_IMAGE_WIDTH / maxSide);
+        const width = Math.max(1, Math.round(naturalWidth * scale));
+        const height = Math.max(1, Math.round(naturalHeight * scale));
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        const context = canvas.getContext("2d");
+        if (!context) {
+          resolve(source);
+          return;
+        }
+
+        context.drawImage(image, 0, 0, width, height);
+        resolve(
+          canvas.toDataURL("image/jpeg", UPLOAD_IMAGE_QUALITY) || source,
+        );
+      } catch {
+        resolve(source);
+      }
+    };
+    image.onerror = () => resolve(source);
+    image.src = source;
+  });
+};
+
 export default function CreateServiceModal() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -137,44 +203,68 @@ export default function CreateServiceModal() {
   useEffect(() => {
     let isMounted = true;
     const loadInitialData = async () => {
+      setLoadingProfile(true);
+
+      // Catálogo y perfil son independientes: se piden en paralelo y cada
+      // sección se aplica aunque la otra falle. El catálogo reutiliza la
+      // caché SWR de `/api/professionals/oficios` implementada en H3.
+      const [oficiosResult, profileResult] = await Promise.allSettled([
+        apiClient("/api/professionals/oficios"),
+        apiClient("/api/professionals/profile"),
+      ]);
+
       try {
-        setLoadingProfile(true);
-        const resOficios = await apiClient("/api/professionals/oficios");
-        if (resOficios.ok) {
-          const dataOficios = await resOficios.json();
-          if (
-            Array.isArray(dataOficios) &&
-            dataOficios.length > 0 &&
-            isMounted
-          ) {
-            setOficios(dataOficios);
-          }
-        }
-
-        const resProfile = await apiClient("/api/professionals/profile");
-        if (resProfile.ok) {
-          const proData = await resProfile.json();
-          if (
-            Array.isArray(proData.oficios) &&
-            proData.oficios.length > 0 &&
-            isMounted
-          ) {
-            const userApproved: OficioOption[] = proData.oficios.map(
-              (o: any) => ({
-                id: Number(o.id),
-                nombre_oficio: o.nombre_oficio || o.nombre || `Oficio ${o.id}`,
-                descripcion_oficio: o.descripcion_oficio || null,
-              }),
-            );
-            setApprovedOficios(userApproved);
-
-            if (!params.serviceId && userApproved.length > 0) {
-              setSelectedOficioId(userApproved[0].id);
+        if (oficiosResult.status === "fulfilled") {
+          const resOficios = oficiosResult.value;
+          if (resOficios.ok) {
+            const dataOficios = await resOficios.json();
+            if (
+              Array.isArray(dataOficios) &&
+              dataOficios.length > 0 &&
+              isMounted
+            ) {
+              setOficios(dataOficios);
             }
           }
+        } else {
+          console.warn(
+            "Error cargando catálogo de oficios:",
+            oficiosResult.reason,
+          );
+        }
+
+        if (profileResult.status === "fulfilled") {
+          const resProfile = profileResult.value;
+          if (resProfile.ok) {
+            const proData = await resProfile.json();
+            if (
+              Array.isArray(proData.oficios) &&
+              proData.oficios.length > 0 &&
+              isMounted
+            ) {
+              const userApproved: OficioOption[] = proData.oficios.map(
+                (o: any) => ({
+                  id: Number(o.id),
+                  nombre_oficio:
+                    o.nombre_oficio || o.nombre || `Oficio ${o.id}`,
+                  descripcion_oficio: o.descripcion_oficio || null,
+                }),
+              );
+              setApprovedOficios(userApproved);
+
+              if (!params.serviceId && userApproved.length > 0) {
+                setSelectedOficioId(userApproved[0].id);
+              }
+            }
+          }
+        } else {
+          console.warn(
+            "Error cargando perfil profesional:",
+            profileResult.reason,
+          );
         }
       } catch (err) {
-        console.warn("Error cargando oficios o perfil profesional:", err);
+        console.warn("Error procesando oficios o perfil profesional:", err);
       } finally {
         if (isMounted) setLoadingProfile(false);
       }
@@ -220,22 +310,17 @@ export default function CreateServiceModal() {
   const resolveImageUri = async (
     asset: ImagePicker.ImagePickerAsset,
   ): Promise<string> => {
+    if (Platform.OS === "web") {
+      const source = asset.base64
+        ? `data:image/jpeg;base64,${asset.base64}`
+        : asset.uri;
+      return source ? compressWebImage(source) : asset.uri;
+    }
+
+    // En nativo el picker ya redimensionó/comprimió la imagen antes de
+    // devolver este base64.
     if (asset.base64) {
       return `data:image/jpeg;base64,${asset.base64}`;
-    }
-    if (Platform.OS === "web" && asset.uri && asset.uri.startsWith("blob:")) {
-      try {
-        const response = await fetch(asset.uri);
-        const blob = await response.blob();
-        return new Promise((resolve) => {
-          const reader = new FileReader();
-          reader.onloadend = () => resolve(reader.result as string);
-          reader.onerror = () => resolve(asset.uri);
-          reader.readAsDataURL(blob);
-        });
-      } catch {
-        return asset.uri;
-      }
     }
     return asset.uri;
   };
@@ -264,8 +349,12 @@ export default function CreateServiceModal() {
         mediaTypes: ["images"],
         allowsEditing: true,
         aspect: [4, 3],
-        quality: 0.5,
-        base64: true,
+        maxWidth: MAX_UPLOAD_IMAGE_WIDTH,
+        maxHeight: MAX_UPLOAD_IMAGE_WIDTH,
+        quality: UPLOAD_IMAGE_QUALITY,
+        // En nativo el base64 se genera sobre la imagen ya comprimida. En web
+        // se obtiene el data URI y se comprime con canvas antes de guardarlo.
+        base64: Platform.OS !== "web",
       });
 
       if (!result.canceled && result.assets && result.assets.length > 0) {
@@ -300,8 +389,10 @@ export default function CreateServiceModal() {
       const result = await ImagePicker.launchCameraAsync({
         allowsEditing: true,
         aspect: [4, 3],
-        quality: 0.5,
-        base64: true,
+        maxWidth: MAX_UPLOAD_IMAGE_WIDTH,
+        maxHeight: MAX_UPLOAD_IMAGE_WIDTH,
+        quality: UPLOAD_IMAGE_QUALITY,
+        base64: Platform.OS !== "web",
       });
 
       if (!result.canceled && result.assets && result.assets.length > 0) {
