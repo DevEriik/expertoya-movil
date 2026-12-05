@@ -1,4 +1,5 @@
 import { Ionicons } from "@/components/ui/VectorIcons";
+import UserAvatar from "@/components/UserAvatar";
 import { useAccessibility } from "@/context/AccessibilityContext";
 import { useAuth } from "@/context/AuthContext";
 import { useTheme } from "@/hooks/use-theme";
@@ -16,7 +17,6 @@ import {
   ActivityIndicator,
   Animated,
   AppState,
-  Image,
   InteractionManager,
   Platform,
   Pressable,
@@ -592,16 +592,6 @@ export default function InicioScreen() {
             const oficioPrincipal =
               pro.profesiones?.[0]?.nombre || "Profesional";
             const calificacion = pro.usuario?.calificacionPromedio ?? 5.0;
-            const avatarUri =
-              pro.usuario.fotoPerfil &&
-              !(
-                Platform.OS === "web" &&
-                pro.usuario.fotoPerfil.startsWith("file://")
-              )
-                ? pro.usuario.fotoPerfil
-                : `https://ui-avatars.com/api/?name=${encodeURIComponent(
-                    `${pro.usuario.nombre} ${pro.usuario.apellido}`,
-                  )}&background=FF8C00&color=fff`;
 
             return (
               <AnimatedScaleCard
@@ -616,7 +606,12 @@ export default function InicioScreen() {
                 ]}
               >
                 <View style={styles.proCardTop}>
-                  <Image source={{ uri: avatarUri }} style={styles.proAvatar} />
+                  <UserAvatar
+                    uri={pro.usuario.fotoPerfil}
+                    name={`${pro.usuario.nombre} ${pro.usuario.apellido}`}
+                    size={48}
+                    style={styles.proAvatar}
+                  />
                   <View
                     style={[
                       styles.proRatingPill,

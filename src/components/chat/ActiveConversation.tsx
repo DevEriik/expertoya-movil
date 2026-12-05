@@ -1,4 +1,5 @@
 import { Ionicons } from "@/components/ui/VectorIcons";
+import UserAvatar from "@/components/UserAvatar";
 import { useAccessibility } from "@/context/AccessibilityContext";
 import { useAuth } from "@/context/AuthContext";
 import { useChatSocket } from "@/hooks/useChatSocket";
@@ -183,7 +184,7 @@ interface ChatMessageRowProps {
   msg: ChatMessageItem;
   isDark: boolean;
   colors: any;
-  avatarSource: any;
+  avatarUri?: string | null;
   otherName: string;
   effectiveRole: UserRole;
   currentUserId: string;
@@ -212,7 +213,7 @@ const areMessageRowPropsEqual = (
   prev.msg.status === next.msg.status &&
   prev.isDark === next.isDark &&
   prev.colors === next.colors &&
-  prev.avatarSource === next.avatarSource &&
+  prev.avatarUri === next.avatarUri &&
   prev.otherName === next.otherName &&
   prev.effectiveRole === next.effectiveRole &&
   prev.currentUserId === next.currentUserId &&
@@ -226,7 +227,7 @@ const ChatMessageRow = React.memo(function ChatMessageRow({
   msg,
   isDark,
   colors,
-  avatarSource,
+  avatarUri,
   otherName,
   effectiveRole,
   currentUserId,
@@ -327,7 +328,12 @@ const ChatMessageRow = React.memo(function ChatMessageRow({
                   ]}
                 >
                   {!isCurrentUser && (
-                    <Image source={avatarSource} style={styles.bubbleAvatar} />
+                    <UserAvatar
+                      uri={avatarUri}
+                      name={otherName}
+                      size={30}
+                      style={styles.bubbleAvatar}
+                    />
                   )}
 
                   {isPropuestaVisita(msg.text) ? (
@@ -1531,17 +1537,10 @@ export const ActiveConversation: React.FC<Props> = ({
     [],
   );
 
-  const avatarSource = useMemo(
-    () =>
-      typeof otherPerson.avatar === "string" && otherPerson.avatar.trim() !== ""
-        ? { uri: otherPerson.avatar }
-        : {
-            uri: `https://ui-avatars.com/api/?name=${encodeURIComponent(
-              otherPerson.name || "Usuario",
-            )}&background=283593&color=fff`,
-          },
-    [otherPerson.avatar, otherPerson.name],
-  );
+  const avatarUri =
+    typeof otherPerson.avatar === "string" && otherPerson.avatar.trim() !== ""
+      ? otherPerson.avatar
+      : null;
 
   const handleOpenImage = useCallback((uri: string | null) => {
     setSelectedImage(uri);
@@ -1558,7 +1557,7 @@ export const ActiveConversation: React.FC<Props> = ({
         msg={item}
         isDark={isDark}
         colors={colors}
-        avatarSource={avatarSource}
+        avatarUri={avatarUri}
         otherName={otherPerson.name}
         effectiveRole={effectiveRole}
         currentUserId={currentUserId}
@@ -1570,7 +1569,7 @@ export const ActiveConversation: React.FC<Props> = ({
       />
     ),
     [
-      avatarSource,
+      avatarUri,
       colors,
       currentUserId,
       effectiveRole,
@@ -1679,7 +1678,12 @@ export const ActiveConversation: React.FC<Props> = ({
         </TouchableOpacity>
 
         <View style={styles.headerProfile}>
-          <Image source={avatarSource} style={styles.headerAvatar} />
+          <UserAvatar
+            uri={avatarUri}
+            name={otherPerson.name}
+            size={44}
+            style={styles.headerAvatar}
+          />
           <View style={styles.headerTextContainer}>
             <View style={styles.nameVerifiedRow}>
               <Text
@@ -1991,7 +1995,12 @@ export const ActiveConversation: React.FC<Props> = ({
 
           {otroUsuarioEscribiendo && (
             <View style={[styles.messageRow, styles.messageRowLeft]}>
-              <Image source={avatarSource} style={styles.bubbleAvatar} />
+              <UserAvatar
+                uri={avatarUri}
+                name={otherPerson.name}
+                size={30}
+                style={styles.bubbleAvatar}
+              />
               <View
                 style={[
                   styles.bubble,
@@ -3386,7 +3395,6 @@ const styles = StyleSheet.create({
     height: 44,
     borderRadius: 22,
     marginRight: 10,
-    backgroundColor: "#E2E8F0",
   },
   headerTextContainer: {
     flex: 1,

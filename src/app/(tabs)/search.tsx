@@ -1,4 +1,5 @@
 import { ProfessionalsMap } from "@/components/search/ProfessionalsMap";
+import UserAvatar from "@/components/UserAvatar";
 import {
   haversineKm,
   resolveProfessionalCoords,
@@ -24,7 +25,6 @@ import {
   ActivityIndicator,
   Alert,
   FlatList,
-  Image,
   InteractionManager,
   Platform,
   StyleSheet,
@@ -1234,19 +1234,10 @@ const ProfessionalCard = React.memo(function ProfessionalCard({
       ]}
     >
       <View style={styles.cardHeader}>
-        <Image
-          source={{
-            uri:
-              professional.usuario.fotoPerfil &&
-              !(
-                Platform.OS === "web" &&
-                professional.usuario.fotoPerfil.startsWith("file://")
-              )
-                ? professional.usuario.fotoPerfil
-                : `https://ui-avatars.com/api/?name=${encodeURIComponent(
-                    `${professional.usuario.nombre} ${professional.usuario.apellido}`,
-                  )}`,
-          }}
+        <UserAvatar
+          uri={professional.usuario.fotoPerfil}
+          name={`${professional.usuario.nombre} ${professional.usuario.apellido}`}
+          size={50}
           style={styles.avatar}
         />
         <View style={styles.cardInfo}>

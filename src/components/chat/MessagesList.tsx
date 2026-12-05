@@ -1,10 +1,10 @@
 import { Ionicons } from "@/components/ui/VectorIcons";
+import UserAvatar from "@/components/UserAvatar";
 import { useAuth } from "@/context/AuthContext";
 import { useRouter } from "@/navigation/routerCompat";
 import React, { useCallback, useMemo, useState } from "react";
 import {
   FlatList,
-  Image,
   Modal,
   StyleSheet,
   Text,
@@ -39,15 +39,6 @@ const ChatRow = React.memo(function ChatRow({
       : activeRole === "PROFESIONAL";
   const otherPerson = isUserTheProfessional ? chat.client : chat.professional;
 
-  const imageSource =
-    typeof otherPerson.avatar === "string" && otherPerson.avatar.trim() !== ""
-      ? { uri: otherPerson.avatar }
-      : {
-          uri: `https://ui-avatars.com/api/?name=${encodeURIComponent(
-            otherPerson.name || "Usuario",
-          )}&background=283593&color=fff`,
-        };
-
             return (
               <TouchableOpacity
                 activeOpacity={0.8}
@@ -64,7 +55,11 @@ const ChatRow = React.memo(function ChatRow({
                 accessibilityLabel={`Conversación con ${otherPerson.name}, último mensaje: ${chat.lastMessage}`}
               >
                 <View style={styles.avatarContainer}>
-                  <Image source={imageSource} style={styles.avatar} />
+                  <UserAvatar
+                    uri={otherPerson.avatar}
+                    name={otherPerson.name}
+                    size={52}
+                  />
                   {chat.unreadCount > 0 && (
                     <View
                       style={[
@@ -980,12 +975,6 @@ const styles = StyleSheet.create({
   avatarContainer: {
     position: "relative",
     marginRight: 14,
-  },
-  avatar: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
-    backgroundColor: "#E2E8F0",
   },
   unreadBadge: {
     position: "absolute",

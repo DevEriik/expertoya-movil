@@ -1,6 +1,7 @@
 import ConfirmDeleteModal from "@/components/ConfirmDeleteModal";
 import ServiceCard from "@/components/ServiceCard";
 import { SettingsHeader } from "@/components/SettingsHeader";
+import UserAvatar from "@/components/UserAvatar";
 import { Ionicons } from "@/components/ui/VectorIcons";
 import { useAccessibility } from "@/context/AccessibilityContext";
 import { useAuth } from "@/context/AuthContext";
@@ -22,7 +23,6 @@ import {
   Alert,
   DeviceEventEmitter,
   FlatList,
-  Image,
   Platform,
   StyleSheet,
   Text,
@@ -48,7 +48,6 @@ export default function AccountDetailsScreen() {
   const [serviceToDelete, setServiceToDelete] =
     useState<ServicioPublicadoItem | null>(null);
   const [isDeletingService, setIsDeletingService] = useState(false);
-  const [avatarError, setAvatarError] = useState(false);
   const [solicitudesCount, setSolicitudesCount] = useState(0);
   const [isRefreshingServices, setIsRefreshingServices] = useState(false);
 
@@ -57,8 +56,7 @@ export default function AccountDetailsScreen() {
     apellido: usuario?.apellido || "",
     trade: isProfesional(usuario?.rol) ? "Profesional" : "Cuenta de Cliente",
     zonas: "Sin definir",
-    foto_perfil:
-      "https://images.unsplash.com/photo-1534528741775-53994a69daeb?q=80&w=200&auto=format&fit=crop",
+    foto_perfil: "",
     estado_validado: false,
     estado_auditoria: null as "PENDIENTE" | "APROBADO" | "RECHAZADO" | null,
     motivo_rechazo: null as string | null,
@@ -173,6 +171,59 @@ export default function AccountDetailsScreen() {
   const isClienteSinSolicitud =
     !profile.tiene_solicitud && !isProfesional(usuario?.rol);
 
+  const handleSelectService = useCallback((srv: ServicioPublicadoItem) => {
+    setSelectedServiceForDetail(srv);
+  }, []);
+
+  const handleEditService = useCallback(
+    (srv: ServicioPublicadoItem) => {
+      router.push({
+        pathname: "/create-service",
+        params: { serviceId: srv.id },
+      });
+    },
+    [router],
+  );
+
+  const handleTogglePause = useCallback(async (srv: ServicioPublicadoItem) => {
+    try {
+      await toggleServiceStatus(srv.id);
+    } catch (err: any) {
+      Alert.alert("Límite de Servicios Activos", err.message);
+    }
+  }, []);
+
+  const handleDeleteService = useCallback((srv: ServicioPublicadoItem) => {
+    setServiceToDelete(srv);
+  }, []);
+
+  const renderServiceItem = useCallback(
+    ({ item }: { item: ServicioPublicadoItem }) =>
+      isAprobado ? (
+        <View style={{ paddingHorizontal: 16 }}>
+          <ServiceCard
+            service={item}
+            onPress={handleSelectService}
+            onEdit={handleEditService}
+            onTogglePause={handleTogglePause}
+            onDelete={handleDeleteService}
+          />
+        </View>
+      ) : null,
+    [
+      handleDeleteService,
+      handleEditService,
+      handleSelectService,
+      handleTogglePause,
+      isAprobado,
+    ],
+  );
+
+  const keyExtractor = useCallback(
+    (item: ServicioPublicadoItem) => item.id,
+    [],
+  );
+
   const FigmaActionCard = ({
     icon,
     title,
@@ -212,8 +263,13 @@ export default function AccountDetailsScreen() {
 
       <FlatList
         data={isAprobado ? services : []}
-        keyExtractor={(item) => item.id}
+        keyExtractor={keyExtractor}
         contentContainerStyle={{ paddingBottom: 40 }}
+        initialNumToRender={8}
+        maxToRenderPerBatch={8}
+        windowSize={7}
+        updateCellsBatchingPeriod={50}
+        removeClippedSubviews={Platform.OS === "android"}
         ListHeaderComponent={
           <View style={{ padding: 16 }}>
             {/* Tarjeta de Perfil */}
@@ -223,19 +279,10 @@ export default function AccountDetailsScreen() {
                 { backgroundColor: colors.backgroundElement },
               ]}
             >
-              <Image
-                source={{
-                  uri:
-                    profile.foto_perfil &&
-                    !avatarError &&
-                    !(
-                      Platform.OS === "web" &&
-                      profile.foto_perfil.startsWith("file://")
-                    )
-                      ? profile.foto_perfil
-                      : "https://images.unsplash.com/photo-1534528741775-53994a69daeb?q=80&w=200&auto=format&fit=crop",
-                }}
-                onError={() => setAvatarError(true)}
+              <UserAvatar
+                uri={profile.foto_perfil}
+                name={`${profile.nombre} ${profile.apellido}`}
+                size={72}
                 style={styles.avatar}
               />
               <View style={styles.profileDetails}>
@@ -702,32 +749,7 @@ export default function AccountDetailsScreen() {
             )}
           </View>
         }
-        renderItem={({ item }) =>
-          isAprobado ? (
-            <View style={{ paddingHorizontal: 16 }}>
-              <ServiceCard
-                service={item}
-                onPress={(srv) => setSelectedServiceForDetail(srv)}
-                onEdit={(srv) => {
-                  router.push({
-                    pathname: "/create-service",
-                    params: { serviceId: srv.id },
-                  });
-                }}
-                onTogglePause={async (srv) => {
-                  try {
-                    await toggleServiceStatus(srv.id);
-                  } catch (err: any) {
-                    Alert.alert("Límite de Servicios Activos", err.message);
-                  }
-                }}
-                onDelete={(srv) => {
-                  setServiceToDelete(srv);
-                }}
-              />
-            </View>
-          ) : null
-        }
+        renderItem={renderServiceItem}
       />
 
       {selectedServiceForDetail && (
