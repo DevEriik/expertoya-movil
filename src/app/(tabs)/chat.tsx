@@ -1,15 +1,42 @@
-import { ActiveConversation } from "@/components/chat/ActiveConversation";
 import { MessagesList } from "@/components/chat/MessagesList";
 import { useAccessibility } from "@/context/AccessibilityContext";
 import { useAuth } from "@/context/AuthContext";
 import { useTheme } from "@/hooks/use-theme";
-import { useLocalSearchParams, useRouter } from "@/navigation/routerCompat";
+import {
+  useFocusEffect,
+  useLocalSearchParams,
+  useRouter,
+} from "@/navigation/routerCompat";
 import type { ChatSession, UserRole } from "@/types/chat";
 import { apiClient } from "@/utils/api";
-import { getToken, saveToken } from "@/utils/secureStore";
-import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { BackHandler, StyleSheet, View } from "react-native";
+import type {
+  ChatConversationActivityPayload,
+  ChatPreferences,
+} from "@/utils/chatStorage";
+import {
+  CHAT_CONVERSATION_ACTIVITY_EVENT,
+  DEFAULT_CHAT_PREFERENCES,
+  isConversationCacheFresh,
+  loadChatPreferences,
+  readConversationCache,
+  saveChatPreferences,
+  writeConversationCache,
+} from "@/utils/chatStorage";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  BackHandler,
+  DeviceEventEmitter,
+  StyleSheet,
+  View,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+// La conversación arrastra socket, pickers y audio: se carga al abrir un chat.
+const ActiveConversation = React.lazy(() =>
+  import("@/components/chat/ActiveConversation").then((m) => ({
+    default: m.ActiveConversation,
+  })),
+);
 
 function getChatSortTime(chat: ChatSession): number {
   const anyChat = chat as any;
@@ -52,129 +79,366 @@ export default function ChatScreen() {
       : "CLIENTE";
 
   const [chats, setChats] = useState<ChatSession[]>([]);
-  const [hiddenChatIds, setHiddenChatIds] = useState<string[]>([]);
-  const [archivedChatIds, setArchivedChatIds] = useState<string[]>([]);
-  const [clearedAtByChat, setClearedAtByChat] = useState<
-    Record<string, number>
-  >({});
+  const chatsRef = useRef<ChatSession[]>([]);
+  const [preferences, setPreferences] = useState<ChatPreferences>(
+    DEFAULT_CHAT_PREFERENCES,
+  );
+  const preferencesRef = useRef<ChatPreferences>(DEFAULT_CHAT_PREFERENCES);
   const [activeChatId, setActiveChatId] = useState<string | null>(null);
+  const fetchInFlightRef = useRef<Promise<void> | null>(null);
+  const sessionKey = `${usuario?.id ?? ""}:${activeRole}`;
+  const sessionKeyRef = useRef(sessionKey);
 
+  const {
+    hiddenChatIds,
+    archivedChatIds,
+    clearedAtByChat,
+    dismissedIncomingChatIds,
+  } = preferences;
+
+  const commitChats = useCallback(
+    (nextChats: ChatSession[]) => {
+      chatsRef.current = nextChats;
+      setChats(nextChats);
+
+      if (usuario?.id) {
+        writeConversationCache(usuario.id, activeRole, nextChats);
+      }
+    },
+    [usuario?.id, activeRole],
+  );
+
+  const updatePreferences = useCallback(
+    (updater: (prev: ChatPreferences) => ChatPreferences) => {
+      const previous = preferencesRef.current;
+      const next = updater(previous);
+      if (next === previous) return;
+
+      preferencesRef.current = next;
+      setPreferences(next);
+
+      if (usuario?.id) {
+        void saveChatPreferences(usuario.id, next);
+      }
+    },
+    [usuario?.id],
+  );
+
+  // Una sola lectura de preferencias por usuario; chat.tsx y MessagesList.tsx
+  // comparten este estado en memoria.
   useEffect(() => {
+    let cancelled = false;
+
     if (!usuario?.id) {
-      setHiddenChatIds([]);
-      setArchivedChatIds([]);
-      setClearedAtByChat({});
+      preferencesRef.current = DEFAULT_CHAT_PREFERENCES;
+      setPreferences(DEFAULT_CHAT_PREFERENCES);
       return;
     }
 
-    getToken(`hidden_chats_${usuario.id}`)
-      .then((raw) => {
-        if (!raw) return setHiddenChatIds([]);
-        const parsed = JSON.parse(raw);
-        setHiddenChatIds(Array.isArray(parsed) ? parsed : []);
+    loadChatPreferences(usuario.id)
+      .then((loaded) => {
+        if (cancelled) return;
+        preferencesRef.current = loaded;
+        setPreferences(loaded);
       })
-      .catch(() => setHiddenChatIds([]));
+      .catch(() => {
+        if (cancelled) return;
+        preferencesRef.current = DEFAULT_CHAT_PREFERENCES;
+        setPreferences(DEFAULT_CHAT_PREFERENCES);
+      });
 
-    getToken(`archived_chats_${usuario.id}`)
-      .then((raw) => {
-        if (!raw) return setArchivedChatIds([]);
-        const parsed = JSON.parse(raw);
-        setArchivedChatIds(Array.isArray(parsed) ? parsed : []);
-      })
-      .catch(() => setArchivedChatIds([]));
-
-    getToken(`cleared_chats_at_${usuario.id}`)
-      .then((raw) => {
-        if (!raw) return setClearedAtByChat({});
-        const parsed = JSON.parse(raw);
-        setClearedAtByChat(parsed && typeof parsed === "object" ? parsed : {});
-      })
-      .catch(() => setClearedAtByChat({}));
+    return () => {
+      cancelled = true;
+    };
   }, [usuario?.id]);
 
-  const handleDeleteChat = async (id: string) => {
-    const nextHidden = Array.from(new Set([...hiddenChatIds, id]));
-    const nextArchived = archivedChatIds.filter((item) => item !== id);
-    setHiddenChatIds(nextHidden);
-    setArchivedChatIds(nextArchived);
-    if (usuario?.id) {
-      await saveToken(
-        `hidden_chats_${usuario.id}`,
-        JSON.stringify(nextHidden),
-      ).catch(() => {});
-      await saveToken(
-        `archived_chats_${usuario.id}`,
-        JSON.stringify(nextArchived),
-      ).catch(() => {});
-    }
-  };
+  // Al cambiar de usuario o rol se pinta al instante la última lista cacheada.
+  useEffect(() => {
+    sessionKeyRef.current = sessionKey;
+    fetchInFlightRef.current = null;
 
-  const handleToggleArchiveChat = async (id: string) => {
-    const exists = archivedChatIds.includes(id);
-    const nextArchived = exists
-      ? archivedChatIds.filter((item) => item !== id)
-      : Array.from(new Set([...archivedChatIds, id]));
-    setArchivedChatIds(nextArchived);
-    if (usuario?.id) {
-      await saveToken(
-        `archived_chats_${usuario.id}`,
-        JSON.stringify(nextArchived),
-      ).catch(() => {});
+    const userId = usuario?.id;
+    if (!userId) {
+      chatsRef.current = [];
+      setChats([]);
+      return;
     }
-  };
 
-  const handleClearChatMessages = async (id: string) => {
-    const now = Date.now();
-    const nextCleared = { ...clearedAtByChat, [id]: now };
-    setClearedAtByChat(nextCleared);
-    setChats((prev) =>
-      prev.map((c) =>
-        c.id === id
+    const cached = readConversationCache(userId, activeRole);
+    const next = cached?.chats ?? [];
+    chatsRef.current = next;
+    setChats(next);
+  }, [sessionKey, usuario?.id, activeRole]);
+
+  const fetchConversaciones = useCallback(
+    async (options?: { force?: boolean }) => {
+      const userId = usuario?.id;
+      if (!userId || !token) {
+        chatsRef.current = [];
+        setChats([]);
+        return;
+      }
+
+      const cached = readConversationCache(userId, activeRole);
+      if (cached && !options?.force && isConversationCacheFresh(cached)) {
+        return;
+      }
+
+      if (fetchInFlightRef.current) {
+        return fetchInFlightRef.current;
+      }
+
+      const requestSessionKey = sessionKeyRef.current;
+
+      let request: Promise<void>;
+      request = (async () => {
+        try {
+          // Al saltar la caché HTTP, la lista se revalida contra la red cuando
+          // la caché propia venció; si está fresca ni siquiera se llega acá.
+          const res = await apiClient("/api/chat/conversaciones", {
+            bypassCache: true,
+          });
+          const data = res.ok ? await res.json() : null;
+
+          // Si cambió la sesión o el rol mientras la request estaba en vuelo,
+          // se descarta para no mezclar datos entre usuarios.
+          if (sessionKeyRef.current !== requestSessionKey) return;
+
+          if (Array.isArray(data?.conversaciones)) {
+            commitChats(sortChatsByRecent(data.conversaciones));
+          } else if (!readConversationCache(userId, activeRole)) {
+            commitChats([]);
+          }
+        } catch (err) {
+          console.error("Error al cargar conversaciones:", err);
+          // Ante un fallo se conserva la lista cacheada/en pantalla.
+        }
+      })();
+
+      fetchInFlightRef.current = request;
+      request
+        .then(
+          () => {
+            if (fetchInFlightRef.current === request) {
+              fetchInFlightRef.current = null;
+            }
+          },
+          () => {
+            if (fetchInFlightRef.current === request) {
+              fetchInFlightRef.current = null;
+            }
+          },
+        )
+        .catch(() => {});
+
+      return request;
+    },
+    [usuario?.id, token, activeRole, commitChats],
+  );
+
+  // Refresco al recuperar el foco respetando el TTL: si la caché es reciente
+  // no se vuelve a pedir la lista.
+  useFocusEffect(
+    useCallback(() => {
+      if (!usuario?.id || !token) return;
+
+      const cached = readConversationCache(usuario.id, activeRole);
+      if (cached) {
+        if (chatsRef.current.length === 0) {
+          chatsRef.current = cached.chats;
+          setChats(cached.chats);
+        }
+        if (isConversationCacheFresh(cached)) return;
+      }
+
+      void fetchConversaciones();
+    }, [usuario?.id, token, activeRole, fetchConversaciones]),
+  );
+
+  // Al abrir desde una notificación solo se selecciona el chat; la lista ya
+  // viene de caché y no se fuerza una recarga.
+  useEffect(() => {
+    if (chatId) {
+      setActiveChatId(chatId);
+    }
+  }, [chatId]);
+
+  const applyConversationActivity = useCallback(
+    (activity: ChatConversationActivityPayload) => {
+      const userId = usuario?.id;
+      if (!userId || !activity.chatId) return;
+
+      const current = chatsRef.current;
+      if (!current.some((chat) => chat.id === activity.chatId)) {
+        // Conversación desconocida (por ejemplo, nueva consulta): se pide la
+        // lista una sola vez para incorporarla sin fabricar participantes.
+        void fetchConversaciones({ force: true });
+        return;
+      }
+
+      const isActive = activeChatId === activity.chatId;
+      const nowIso = activity.timestamp || new Date().toISOString();
+
+      const updated = current.map((chat) => {
+        if (chat.id !== activity.chatId) return chat;
+
+        if (activity.kind === "read") {
+          return chat.unreadCount === 0
+            ? chat
+            : { ...chat, unreadCount: 0 };
+        }
+
+        const isIncoming = Boolean(
+          activity.senderId && activity.senderId !== userId,
+        );
+        const unreadCount = isActive
+          ? 0
+          : isIncoming
+            ? (chat.unreadCount || 0) + 1
+            : chat.unreadCount;
+
+        return {
+          ...chat,
+          lastMessage: activity.text ?? chat.lastMessage,
+          timestamp: "Ahora",
+          updatedAt: nowIso,
+          unreadCount,
+        } as ChatSession;
+      });
+
+      if (updated.every((chat, index) => chat === current[index])) {
+        return;
+      }
+
+      commitChats(sortChatsByRecent(updated));
+
+      if (activity.kind === "message") {
+        updatePreferences((prev) => {
+          if (!prev.archivedChatIds.includes(activity.chatId)) return prev;
+          return {
+            ...prev,
+            archivedChatIds: prev.archivedChatIds.filter(
+              (id) => id !== activity.chatId,
+            ),
+          };
+        });
+      }
+    },
+    [
+      usuario?.id,
+      activeChatId,
+      commitChats,
+      fetchConversaciones,
+      updatePreferences,
+    ],
+  );
+
+  // El socket de la conversación emite actividad de mensajes; así la bandeja y
+  // su caché se actualizan sin recargar la lista completa.
+  useEffect(() => {
+    if (!usuario?.id) return;
+
+    const subscription = DeviceEventEmitter.addListener(
+      CHAT_CONVERSATION_ACTIVITY_EVENT,
+      (payload: ChatConversationActivityPayload) => {
+        if (!payload?.chatId) return;
+        applyConversationActivity(payload);
+      },
+    );
+
+    return () => subscription.remove();
+  }, [usuario?.id, applyConversationActivity]);
+
+  const handleDeleteChat = useCallback(
+    (id: string) => {
+      updatePreferences((prev) => ({
+        ...prev,
+        hiddenChatIds: Array.from(new Set([...prev.hiddenChatIds, id])),
+        archivedChatIds: prev.archivedChatIds.filter((item) => item !== id),
+      }));
+    },
+    [updatePreferences],
+  );
+
+  const handleToggleArchiveChat = useCallback(
+    (id: string) => {
+      updatePreferences((prev) => {
+        const exists = prev.archivedChatIds.includes(id);
+        return {
+          ...prev,
+          archivedChatIds: exists
+            ? prev.archivedChatIds.filter((item) => item !== id)
+            : Array.from(new Set([...prev.archivedChatIds, id])),
+        };
+      });
+    },
+    [updatePreferences],
+  );
+
+  const handleClearChatMessages = useCallback(
+    (id: string) => {
+      const now = Date.now();
+      updatePreferences((prev) => ({
+        ...prev,
+        clearedAtByChat: { ...prev.clearedAtByChat, [id]: now },
+      }));
+
+      const updated = chatsRef.current.map((chat) =>
+        chat.id === id
           ? {
-              ...c,
+              ...chat,
               messages: [],
               lastMessage: "Mensajes vaciados",
               timestamp: "Ahora",
             }
-          : c,
-      ),
-    );
-    if (usuario?.id) {
-      await saveToken(
-        `cleared_chats_at_${usuario.id}`,
-        JSON.stringify(nextCleared),
-      ).catch(() => {});
-    }
-  };
+          : chat,
+      );
+      commitChats(updated);
+    },
+    [commitChats, updatePreferences],
+  );
+
+  const handleDismissIncomingChat = useCallback(
+    (id: string) => {
+      updatePreferences((prev) => ({
+        ...prev,
+        dismissedIncomingChatIds: Array.from(
+          new Set([...prev.dismissedIncomingChatIds, id]),
+        ),
+      }));
+    },
+    [updatePreferences],
+  );
+
+  const handleSelectChat = useCallback(
+    (id: string) => {
+      setActiveChatId(id);
+
+      const hasUnread = chatsRef.current.some(
+        (chat) => chat.id === id && chat.unreadCount > 0,
+      );
+      if (hasUnread) {
+        commitChats(
+          chatsRef.current.map((chat) =>
+            chat.id === id ? { ...chat, unreadCount: 0 } : chat,
+          ),
+        );
+      }
+    },
+    [commitChats],
+  );
 
   const handleMessageSentOrReceived = useCallback(
     (targetChatId: string, text: string) => {
-      setArchivedChatIds((prev) => {
-        const filtered = prev.filter((item) => item !== targetChatId);
-        if (usuario?.id) {
-          saveToken(
-            `archived_chats_${usuario.id}`,
-            JSON.stringify(filtered),
-          ).catch(() => {});
-        }
-        return filtered;
-      });
-
-      setChats((prev) => {
-        const updated = prev.map((c) =>
-          c.id === targetChatId
-            ? ({
-                ...c,
-                lastMessage: text,
-                timestamp: "Ahora",
-                updatedAt: new Date().toISOString(),
-              } as ChatSession)
-            : c,
-        );
-        return sortChatsByRecent(updated);
+      applyConversationActivity({
+        chatId: targetChatId,
+        kind: "message",
+        text,
+        timestamp: new Date().toISOString(),
+        senderId: usuario?.id ?? null,
       });
     },
-    [usuario?.id],
+    [applyConversationActivity, usuario?.id],
   );
 
   const visibleChats = useMemo(() => {
@@ -192,43 +456,12 @@ export default function ChatScreen() {
     return sortChatsByRecent(filtered);
   }, [chats, hiddenChatIds, clearedAtByChat]);
 
-  const fetchConversaciones = useCallback(() => {
-    if (!token) {
-      setChats([]);
-      return;
-    }
-
-    apiClient("/api/chat/conversaciones")
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (Array.isArray(data?.conversaciones)) {
-          setChats(sortChatsByRecent(data.conversaciones));
-        } else {
-          setChats([]);
-        }
-      })
-      .catch((err) => {
-        console.error("Error al cargar conversaciones:", err);
-        setChats([]);
-      });
-  }, [token]);
-
-  useEffect(() => {
-    fetchConversaciones();
-  }, [fetchConversaciones, activeRole]);
-
-  useEffect(() => {
-    if (chatId) {
-      setActiveChatId(chatId);
-      fetchConversaciones();
-    }
-  }, [chatId, fetchConversaciones]);
-
   const handleBackToInbox = useCallback(() => {
     setActiveChatId(null);
     router.replace("/(tabs)/chat");
-    fetchConversaciones();
-  }, [router, fetchConversaciones]);
+    // Sin recarga forzada: la caché ya se actualizó de forma optimista con la
+    // actividad del socket y useFocusEffect respeta el TTL al volver a la tab.
+  }, [router]);
 
   useEffect(() => {
     if (!activeChatId) return;
@@ -311,23 +544,31 @@ export default function ChatScreen() {
       ]}
     >
       {activeChat ? (
-        <ActiveConversation
-          chat={activeChat}
-          activeRole={activeRole}
-          colors={colors}
-          isDark={isDark}
-          clearedAt={activeClearedAt}
-          onBack={handleBackToInbox}
-          onSendMessage={handleMessageSentOrReceived}
-        />
+        <React.Suspense
+          fallback={
+            <View style={{ flex: 1, backgroundColor: colors.background }} />
+          }
+        >
+          <ActiveConversation
+            chat={activeChat}
+            activeRole={activeRole}
+            colors={colors}
+            isDark={isDark}
+            clearedAt={activeClearedAt}
+            onBack={handleBackToInbox}
+            onSendMessage={handleMessageSentOrReceived}
+          />
+        </React.Suspense>
       ) : (
         <MessagesList
           chats={visibleChats}
           archivedChatIds={archivedChatIds}
-          onSelectChat={(id) => setActiveChatId(id)}
+          dismissedChatIds={dismissedIncomingChatIds}
+          onSelectChat={handleSelectChat}
           onDeleteChat={handleDeleteChat}
           onToggleArchiveChat={handleToggleArchiveChat}
           onClearChatMessages={handleClearChatMessages}
+          onDismissIncomingChat={handleDismissIncomingChat}
           activeRole={activeRole}
           colors={colors}
           isDark={isDark}

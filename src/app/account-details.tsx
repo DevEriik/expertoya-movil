@@ -1,7 +1,7 @@
 import ConfirmDeleteModal from "@/components/ConfirmDeleteModal";
 import ServiceCard from "@/components/ServiceCard";
-import ServiceDetailModal from "@/components/ServiceDetailModal";
 import { SettingsHeader } from "@/components/SettingsHeader";
+import UserAvatar from "@/components/UserAvatar";
 import { Ionicons } from "@/components/ui/VectorIcons";
 import { useAccessibility } from "@/context/AccessibilityContext";
 import { useAuth } from "@/context/AuthContext";
@@ -12,16 +12,17 @@ import { apiClient } from "@/utils/api";
 import { isProfesional } from "@/utils/roles";
 import {
   deleteService,
+  getPendingServicesRevalidation,
   getServices,
   MAX_ACTIVE_SERVICES,
   toggleServiceStatus,
 } from "@/utils/servicesStorage";
-import { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import {
+  ActivityIndicator,
   Alert,
   DeviceEventEmitter,
   FlatList,
-  Image,
   Platform,
   StyleSheet,
   Text,
@@ -29,6 +30,10 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+const ServiceDetailModal = React.lazy(
+  () => import("@/components/ServiceDetailModal"),
+);
 
 export default function AccountDetailsScreen() {
   const colors = useTheme();
@@ -43,16 +48,15 @@ export default function AccountDetailsScreen() {
   const [serviceToDelete, setServiceToDelete] =
     useState<ServicioPublicadoItem | null>(null);
   const [isDeletingService, setIsDeletingService] = useState(false);
-  const [avatarError, setAvatarError] = useState(false);
   const [solicitudesCount, setSolicitudesCount] = useState(0);
+  const [isRefreshingServices, setIsRefreshingServices] = useState(false);
 
   const [profile, setProfile] = useState({
     nombre: usuario?.nombre || "Usuario",
     apellido: usuario?.apellido || "",
     trade: isProfesional(usuario?.rol) ? "Profesional" : "Cuenta de Cliente",
     zonas: "Sin definir",
-    foto_perfil:
-      "https://images.unsplash.com/photo-1534528741775-53994a69daeb?q=80&w=200&auto=format&fit=crop",
+    foto_perfil: "",
     estado_validado: false,
     estado_auditoria: null as "PENDIENTE" | "APROBADO" | "RECHAZADO" | null,
     motivo_rechazo: null as string | null,
@@ -62,6 +66,8 @@ export default function AccountDetailsScreen() {
 
   useFocusEffect(
     useCallback(() => {
+      let active = true;
+
       const fetchProfile = async () => {
         try {
           const res = await apiClient("/api/professionals/profile");
@@ -85,7 +91,9 @@ export default function AccountDetailsScreen() {
             }));
           }
         } catch {
-          console.log("Error al cargar el perfil.");
+          if (__DEV__) {
+            console.log("Error al cargar el perfil.");
+          }
         }
       };
 
@@ -101,32 +109,60 @@ export default function AccountDetailsScreen() {
             setSolicitudesCount(pendientes.length);
           }
         } catch (e) {
-          console.log("Error al cargar contador de solicitudes:", e);
+          if (__DEV__) {
+            console.log("Error al cargar contador de solicitudes:", e);
+          }
         }
       };
 
       const loadServices = async () => {
+        if (active) setIsRefreshingServices(false);
+
         try {
+          // Devuelve la copia local al instante (si existe) y revalida atrás.
           const list = await getServices();
+          if (!active) return;
           setServices(list);
+
+          const pending = getPendingServicesRevalidation();
+          if (pending) {
+            setIsRefreshingServices(true);
+            void pending.finally(() => {
+              if (active) setIsRefreshingServices(false);
+            });
+          }
         } catch (e) {
-          console.log("Error al cargar servicios:", e);
+          if (__DEV__) {
+            console.log("Error al cargar servicios:", e);
+          }
         }
       };
 
       fetchProfile();
       loadServices();
       fetchSolicitudesCount();
+
+      return () => {
+        active = false;
+      };
     }, [usuario]),
   );
 
   useEffect(() => {
-    const sub = DeviceEventEmitter.addListener("servicesChanged", async () => {
-      const list = await getServices();
-      setServices(list);
+    const changedSub = DeviceEventEmitter.addListener(
+      "servicesChanged",
+      async () => {
+        const list = await getServices();
+        setServices(list);
+      },
+    );
+    const syncedSub = DeviceEventEmitter.addListener("servicesSynced", () => {
+      setIsRefreshingServices(false);
     });
+
     return () => {
-      sub.remove();
+      changedSub.remove();
+      syncedSub.remove();
     };
   }, []);
 
@@ -140,6 +176,59 @@ export default function AccountDetailsScreen() {
     profile.tiene_solicitud && profile.estado_auditoria === "RECHAZADO";
   const isClienteSinSolicitud =
     !profile.tiene_solicitud && !isProfesional(usuario?.rol);
+
+  const handleSelectService = useCallback((srv: ServicioPublicadoItem) => {
+    setSelectedServiceForDetail(srv);
+  }, []);
+
+  const handleEditService = useCallback(
+    (srv: ServicioPublicadoItem) => {
+      router.push({
+        pathname: "/create-service",
+        params: { serviceId: srv.id },
+      });
+    },
+    [router],
+  );
+
+  const handleTogglePause = useCallback(async (srv: ServicioPublicadoItem) => {
+    try {
+      await toggleServiceStatus(srv.id);
+    } catch (err: any) {
+      Alert.alert("Límite de Servicios Activos", err.message);
+    }
+  }, []);
+
+  const handleDeleteService = useCallback((srv: ServicioPublicadoItem) => {
+    setServiceToDelete(srv);
+  }, []);
+
+  const renderServiceItem = useCallback(
+    ({ item }: { item: ServicioPublicadoItem }) =>
+      isAprobado ? (
+        <View style={{ paddingHorizontal: 16 }}>
+          <ServiceCard
+            service={item}
+            onPress={handleSelectService}
+            onEdit={handleEditService}
+            onTogglePause={handleTogglePause}
+            onDelete={handleDeleteService}
+          />
+        </View>
+      ) : null,
+    [
+      handleDeleteService,
+      handleEditService,
+      handleSelectService,
+      handleTogglePause,
+      isAprobado,
+    ],
+  );
+
+  const keyExtractor = useCallback(
+    (item: ServicioPublicadoItem) => item.id,
+    [],
+  );
 
   const FigmaActionCard = ({
     icon,
@@ -180,8 +269,13 @@ export default function AccountDetailsScreen() {
 
       <FlatList
         data={isAprobado ? services : []}
-        keyExtractor={(item) => item.id}
+        keyExtractor={keyExtractor}
         contentContainerStyle={{ paddingBottom: 40 }}
+        initialNumToRender={8}
+        maxToRenderPerBatch={8}
+        windowSize={7}
+        updateCellsBatchingPeriod={50}
+        removeClippedSubviews={Platform.OS === "android"}
         ListHeaderComponent={
           <View style={{ padding: 16 }}>
             {/* Tarjeta de Perfil */}
@@ -191,19 +285,10 @@ export default function AccountDetailsScreen() {
                 { backgroundColor: colors.backgroundElement },
               ]}
             >
-              <Image
-                source={{
-                  uri:
-                    profile.foto_perfil &&
-                    !avatarError &&
-                    !(
-                      Platform.OS === "web" &&
-                      profile.foto_perfil.startsWith("file://")
-                    )
-                      ? profile.foto_perfil
-                      : "https://images.unsplash.com/photo-1534528741775-53994a69daeb?q=80&w=200&auto=format&fit=crop",
-                }}
-                onError={() => setAvatarError(true)}
+              <UserAvatar
+                uri={profile.foto_perfil}
+                name={`${profile.nombre} ${profile.apellido}`}
+                size={72}
                 style={styles.avatar}
               />
               <View style={styles.profileDetails}>
@@ -577,49 +662,58 @@ export default function AccountDetailsScreen() {
                     MIS SERVICIOS PUBLICADOS
                   </Text>
 
-                  <View
-                    style={[
-                      styles.counterPill,
-                      {
-                        backgroundColor:
-                          activeServicesCount >= MAX_ACTIVE_SERVICES
-                            ? "rgba(239, 68, 68, 0.12)"
-                            : isDark
-                              ? "rgba(255, 183, 77, 0.15)"
-                              : "rgba(255, 140, 0, 0.1)",
-                        borderColor:
-                          activeServicesCount >= MAX_ACTIVE_SERVICES
-                            ? "#EF4444"
-                            : colors.primary,
-                      },
-                    ]}
-                  >
-                    <Ionicons
-                      name={
-                        activeServicesCount >= MAX_ACTIVE_SERVICES
-                          ? "alert-circle"
-                          : "layers-outline"
-                      }
-                      size={12}
-                      color={
-                        activeServicesCount >= MAX_ACTIVE_SERVICES
-                          ? "#EF4444"
-                          : colors.primary
-                      }
-                    />
-                    <Text
+                  <View style={styles.servicesHeaderActions}>
+                    {isRefreshingServices && (
+                      <ActivityIndicator
+                        size="small"
+                        color={colors.textSecondary}
+                      />
+                    )}
+
+                    <View
                       style={[
-                        styles.counterPillText,
+                        styles.counterPill,
                         {
-                          color:
+                          backgroundColor:
+                            activeServicesCount >= MAX_ACTIVE_SERVICES
+                              ? "rgba(239, 68, 68, 0.12)"
+                              : isDark
+                                ? "rgba(255, 183, 77, 0.15)"
+                                : "rgba(255, 140, 0, 0.1)",
+                          borderColor:
                             activeServicesCount >= MAX_ACTIVE_SERVICES
                               ? "#EF4444"
                               : colors.primary,
                         },
                       ]}
                     >
-                      {activeServicesCount}/{MAX_ACTIVE_SERVICES} activos
-                    </Text>
+                      <Ionicons
+                        name={
+                          activeServicesCount >= MAX_ACTIVE_SERVICES
+                            ? "alert-circle"
+                            : "layers-outline"
+                        }
+                        size={12}
+                        color={
+                          activeServicesCount >= MAX_ACTIVE_SERVICES
+                            ? "#EF4444"
+                            : colors.primary
+                        }
+                      />
+                      <Text
+                        style={[
+                          styles.counterPillText,
+                          {
+                            color:
+                              activeServicesCount >= MAX_ACTIVE_SERVICES
+                                ? "#EF4444"
+                                : colors.primary,
+                          },
+                        ]}
+                      >
+                        {activeServicesCount}/{MAX_ACTIVE_SERVICES} activos
+                      </Text>
+                    </View>
                   </View>
                 </View>
 
@@ -661,50 +755,29 @@ export default function AccountDetailsScreen() {
             )}
           </View>
         }
-        renderItem={({ item }) =>
-          isAprobado ? (
-            <View style={{ paddingHorizontal: 16 }}>
-              <ServiceCard
-                service={item}
-                onPress={(srv) => setSelectedServiceForDetail(srv)}
-                onEdit={(srv) => {
-                  router.push({
-                    pathname: "/create-service",
-                    params: { serviceId: srv.id },
-                  });
-                }}
-                onTogglePause={async (srv) => {
-                  try {
-                    await toggleServiceStatus(srv.id);
-                  } catch (err: any) {
-                    Alert.alert("Límite de Servicios Activos", err.message);
-                  }
-                }}
-                onDelete={(srv) => {
-                  setServiceToDelete(srv);
-                }}
-              />
-            </View>
-          ) : null
-        }
+        renderItem={renderServiceItem}
       />
 
-      <ServiceDetailModal
-        visible={Boolean(selectedServiceForDetail)}
-        service={selectedServiceForDetail}
-        isClientView={false}
-        onClose={() => setSelectedServiceForDetail(null)}
-        onEditService={(srv) => {
-          setSelectedServiceForDetail(null);
-          router.push({
-            pathname: "/create-service",
-            params: { serviceId: srv.id },
-          });
-        }}
-        onDeleteService={(srv) => {
-          setServiceToDelete(srv);
-        }}
-      />
+      {selectedServiceForDetail && (
+        <React.Suspense fallback={null}>
+          <ServiceDetailModal
+            visible={Boolean(selectedServiceForDetail)}
+            service={selectedServiceForDetail}
+            isClientView={false}
+            onClose={() => setSelectedServiceForDetail(null)}
+            onEditService={(srv) => {
+              setSelectedServiceForDetail(null);
+              router.push({
+                pathname: "/create-service",
+                params: { serviceId: srv.id },
+              });
+            }}
+            onDeleteService={(srv) => {
+              setServiceToDelete(srv);
+            }}
+          />
+        </React.Suspense>
+      )}
 
       <ConfirmDeleteModal
         visible={Boolean(serviceToDelete)}
@@ -977,6 +1050,11 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     marginTop: 18,
     marginBottom: 12,
+  },
+  servicesHeaderActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
   },
   counterPill: {
     flexDirection: "row",

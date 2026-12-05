@@ -1,11 +1,20 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { AppState, AppStateStatus, Platform, PermissionsAndroid } from 'react-native';
 
-let Daily: any = null;
-try {
-  Daily = require('@daily-co/react-native-daily-js').default || require('@daily-co/react-native-daily-js');
-} catch (e) {
-  console.warn('[useVideoCall] @daily-co/react-native-daily-js no está instalado o no se encuentra en Expo Go.');
+let DailyCache: any;
+
+// Se resuelve únicamente cuando la llamada se inicia (no al importar el hook).
+function getDaily(): any {
+  if (DailyCache !== undefined) return DailyCache;
+  try {
+    DailyCache =
+      require('@daily-co/react-native-daily-js').default ||
+      require('@daily-co/react-native-daily-js');
+  } catch (e) {
+    DailyCache = null;
+    console.warn('[useVideoCall] @daily-co/react-native-daily-js no está instalado o no se encuentra en Expo Go.');
+  }
+  return DailyCache;
 }
 
 export type NetworkQuality = 'good' | 'low';
@@ -18,6 +27,26 @@ interface UseVideoCallParams {
   userRole?: 'cliente' | 'profesional';
   chatStatus?: string;
   onCallEnd?: (reason?: string) => void;
+}
+
+function getTrackKey(track: any): string | null {
+  return (
+    track?.persistentTrack?.id ??
+    track?.track?.id ??
+    track?.id ??
+    null
+  );
+}
+
+function getParticipantKey(participant: any): string {
+  if (!participant) return 'null';
+  return [
+    participant.session_id ?? participant.id ?? '',
+    getTrackKey(participant.tracks?.audio),
+    participant.tracks?.audio?.state ?? '',
+    getTrackKey(participant.tracks?.video),
+    participant.tracks?.video?.state ?? '',
+  ].join('|');
 }
 
 export function useVideoCall({
@@ -58,6 +87,7 @@ export function useVideoCall({
       disconnectTimerRef.current = null;
     }
 
+    const Daily = DailyCache;
     const callInstance = callObjectRef.current || (Daily && typeof Daily.getCallInstance === 'function' ? Daily.getCallInstance() : null);
 
     if (callInstance) {
@@ -89,16 +119,18 @@ export function useVideoCall({
       const participants = call.participants();
       if (!participants) return;
 
-      if (participants.local) {
-        setLocalParticipant(participants.local);
-      }
+      const local = participants.local ?? null;
+      setLocalParticipant((prev: any) =>
+        getParticipantKey(prev) === getParticipantKey(local) ? prev : local,
+      );
 
       const remotes = Object.values(participants).filter((p: any) => !p.local);
-      if (remotes.length > 0) {
-        setRemoteParticipant(remotes[0]);
-      } else {
-        setRemoteParticipant(null);
-      }
+      const remote = remotes.length > 0 ? remotes[0] : null;
+      // Evita re-renders (y recreación del MediaStream) cuando Daily emite
+      // participant-updated sin cambios reales en los tracks.
+      setRemoteParticipant((prev: any) =>
+        getParticipantKey(prev) === getParticipantKey(remote) ? prev : remote,
+      );
     } catch (err) {
       console.warn('[useVideoCall] Error al sincronizar participantes:', err);
     }
@@ -200,6 +232,7 @@ export function useVideoCall({
 
       if (cancelled) return;
 
+      const Daily = getDaily();
       if (!Daily) {
         console.warn('[useVideoCall] @daily-co/react-native-daily-js no disponible.');
         setCallState('connected');
@@ -323,17 +356,29 @@ export function useVideoCall({
         if (backgroundTimerRef.current) {
           clearTimeout(backgroundTimerRef.current);
           backgroundTimerRef.current = null;
-          console.log('[useVideoCall] App volvió a primer plano, cancelando corte.');
+          if (__DEV__) {
+            console.log(
+              '[useVideoCall] App volvió a primer plano, cancelando corte.',
+            );
+          }
         }
       } else if (
         appStateRef.current === 'active' &&
         nextAppState === 'background' &&
         !isHangingUpRef.current
       ) {
-        console.log('[useVideoCall] App en background -> Iniciando temporizador de corte (10s)');
+        if (__DEV__) {
+          console.log(
+            '[useVideoCall] App en background -> Iniciando temporizador de corte (10s)',
+          );
+        }
         if (backgroundTimerRef.current) clearTimeout(backgroundTimerRef.current);
         backgroundTimerRef.current = setTimeout(() => {
-          console.log('[useVideoCall] Tiempo en background excedido -> Ejecutando teardown automático');
+          if (__DEV__) {
+            console.log(
+              '[useVideoCall] Tiempo en background excedido -> Ejecutando teardown automático',
+            );
+          }
           handleHangUp();
         }, 10000);
       }

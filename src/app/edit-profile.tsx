@@ -1,5 +1,5 @@
 import { useFocusEffect, useRouter } from '@/navigation/routerCompat';
-import { useCallback, useMemo, useState } from "react";
+import React, { useCallback, useMemo, useState } from "react";
 
 import {
   ActivityIndicator,
@@ -23,13 +23,14 @@ import DateTimePicker, {
 import { DocumentPicker, ImagePicker } from "@/utils/mediaPicker";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import ProfilePreviewModal from "@/components/ProfilePreviewModal";
 import { useAccessibility } from "@/context/AccessibilityContext";
 import { useAuth } from "@/context/AuthContext";
 import { useTheme } from "@/hooks/use-theme";
 import { apiClient } from "@/utils/api";
+import { invalidateApiCache } from "@/utils/apiCache";
 import { createFormDataFile } from "@/utils/fileUpload";
 import { isAdmin, isCliente, isProfesional } from "@/utils/roles";
+import { invalidatePublicServicesCache } from "@/utils/servicesStorage";
 
 const ZONAS_SUGERIDAS = [
   "Neuquén",
@@ -193,6 +194,63 @@ const DIAS_SEMANA_DEFAULT = [
 const DEFAULT_AVATAR =
   "https://images.unsplash.com/photo-1534528741775-53994a69daeb?q=80&w=200&auto=format&fit=crop";
 
+const MAX_PROFILE_IMAGE_WIDTH = 1280;
+const PROFILE_IMAGE_QUALITY = 0.7;
+
+/**
+ * En web el picker nativo no aplica `maxWidth`/`quality`; comprimimos la foto
+ * con canvas y devolvemos un object URL para seguir usando el flujo multipart
+ * existente (`uri` local -> FormData).
+ */
+const compressWebImageForUpload = (uri: string): Promise<string> => {
+  if (
+    Platform.OS !== "web" ||
+    typeof document === "undefined" ||
+    typeof URL === "undefined" ||
+    typeof URL.createObjectURL !== "function"
+  ) {
+    return Promise.resolve(uri);
+  }
+
+  return new Promise((resolve) => {
+    const image = document.createElement("img");
+    image.onload = () => {
+      try {
+        const naturalWidth = image.naturalWidth || image.width;
+        const naturalHeight = image.naturalHeight || image.height;
+        const maxSide = Math.max(naturalWidth, naturalHeight);
+        if (!maxSide) {
+          resolve(uri);
+          return;
+        }
+
+        const scale = Math.min(1, MAX_PROFILE_IMAGE_WIDTH / maxSide);
+        const width = Math.max(1, Math.round(naturalWidth * scale));
+        const height = Math.max(1, Math.round(naturalHeight * scale));
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        const context = canvas.getContext("2d");
+        if (!context) {
+          resolve(uri);
+          return;
+        }
+
+        context.drawImage(image, 0, 0, width, height);
+        canvas.toBlob(
+          (blob) => resolve(blob ? URL.createObjectURL(blob) : uri),
+          "image/jpeg",
+          PROFILE_IMAGE_QUALITY,
+        );
+      } catch {
+        resolve(uri);
+      }
+    };
+    image.onerror = () => resolve(uri);
+    image.src = uri;
+  });
+};
+
 const getSafeAvatarUri = (uri?: string | null) => {
   if (!uri) return DEFAULT_AVATAR;
   if (Platform.OS === "web" && uri.startsWith("file://")) {
@@ -200,6 +258,10 @@ const getSafeAvatarUri = (uri?: string | null) => {
   }
   return uri;
 };
+
+const ProfilePreviewModal = React.lazy(
+  () => import("@/components/ProfilePreviewModal"),
+);
 
 export default function EditProfileScreen() {
   const router = useRouter();
@@ -214,6 +276,7 @@ export default function EditProfileScreen() {
   const showProFields = admin || isProfesional(usuario?.rol);
 
   const [isSaving, setIsSaving] = useState(false);
+  const [saveStage, setSaveStage] = useState<string | null>(null);
   const [dias, setDias] = useState(DIAS_SEMANA_DEFAULT);
   const [pickerState, setPickerState] = useState<{
     visible: boolean;
@@ -490,14 +553,62 @@ export default function EditProfileScreen() {
 
   useFocusEffect(
     useCallback(() => {
+      let active = true;
+
       const fetchProfile = async () => {
         setIsLoading(true);
-        try {
-          if (showProFields) {
-            const response = await apiClient("/api/professionals/profile");
 
-            if (response.ok) {
-              const data = await response.json();
+        // Perfil, oficios, disponibilidad y usuario autenticado son
+        // independientes: se cargan en paralelo y cada sección se aplica
+        // aunque las demás fallen.
+        const [perfilResult, oficiosResult, disponibilidadResult, meResult] =
+          await Promise.allSettled([
+            showProFields
+              ? apiClient("/api/professionals/profile")
+              : Promise.resolve(null),
+            showProFields
+              ? apiClient("/api/professionals/oficios")
+              : Promise.resolve(null),
+            showProFields
+              ? apiClient("/api/professionals/availability")
+              : Promise.resolve(null),
+            apiClient("/api/auth/me"),
+          ]);
+
+        const perfilResponse =
+          perfilResult.status === "fulfilled" ? perfilResult.value : null;
+        const oficiosResponse =
+          oficiosResult.status === "fulfilled" ? oficiosResult.value : null;
+        const disponibilidadResponse =
+          disponibilidadResult.status === "fulfilled"
+            ? disponibilidadResult.value
+            : null;
+        const meResponse =
+          meResult.status === "fulfilled" ? meResult.value : null;
+
+        // /api/auth/me primero: funciona como respaldo de los datos
+        // personales cuando el perfil profesional falla. Si el perfil
+        // responde, sus valores tienen prioridad.
+        if (meResponse?.ok) {
+          try {
+            const data = await meResponse.json();
+            const authUser = data?.usuarioAutenticado;
+            if (active && authUser) {
+              if (authUser.nombre) setNombre(authUser.nombre);
+              if (authUser.apellido) setApellido(authUser.apellido);
+              if (authUser.telefono) setTelefono(authUser.telefono);
+            }
+          } catch (err) {
+            console.warn("Error procesando /api/auth/me:", err);
+          }
+        } else if (meResult.status === "rejected") {
+          console.warn("Error cargando /api/auth/me:", meResult.reason);
+        }
+
+        if (showProFields && perfilResponse?.ok) {
+          try {
+            const data = await perfilResponse.json();
+            if (active) {
               setNombre(data.nombre || "");
               setApellido(data.apellido || "");
               setTelefono(data.telefono || "");
@@ -538,78 +649,87 @@ export default function EditProfileScreen() {
               setSelectedOficios(parsedIds);
               setOriginalOficios(parsedIds);
             }
-
-            try {
-              const resOficios = await apiClient("/api/professionals/oficios");
-              if (resOficios.ok) {
-                const dataOficios = await resOficios.json();
-                if (Array.isArray(dataOficios) && dataOficios.length > 0) {
-                  const merged: OficioItem[] = dataOficios.map((o: any) => {
-                    const fallback = OFICIOS_CATALOGO.find(
-                      (c) => c.id === Number(o.id),
-                    );
-                    return {
-                      id: Number(o.id),
-                      nombre:
-                        o.nombre_oficio ||
-                        o.nombre ||
-                        fallback?.nombre ||
-                        `Oficio ${o.id}`,
-                      nombre_oficio: o.nombre_oficio,
-                      descripcion_oficio: o.descripcion_oficio,
-                      requiresLicense: fallback
-                        ? fallback.requiresLicense
-                        : isLicenseRequired(o),
-                      licenseAuthority: fallback?.licenseAuthority,
-                    };
-                  });
-                  setOficiosList(merged);
-                }
-              }
-            } catch (errOficios) {
-              console.warn("Error cargando oficios:", errOficios);
-            }
-
-            const resDispo = await apiClient("/api/professionals/availability");
-            if (resDispo.ok) {
-              const dataDispo = await resDispo.json();
-              if (Array.isArray(dataDispo) && dataDispo.length > 0) {
-                setDias((prevDias) =>
-                  prevDias.map((dia) => {
-                    const match = dataDispo.find(
-                      (d: any) => d.dia_semana === dia.dia_semana,
-                    );
-                    if (match) {
-                      return {
-                        ...dia,
-                        activo: true,
-                        hora_inicio: match.hora_inicio,
-                        hora_fin: match.hora_fin,
-                      };
-                    }
-                    return { ...dia, activo: false };
-                  }),
-                );
-              }
-            }
-          } else {
-            const response = await apiClient("/api/auth/me");
-            if (response.ok) {
-              const data = await response.json();
-              setNombre(data.usuarioAutenticado.nombre || "");
-              setApellido(data.usuarioAutenticado.apellido || "");
-              setTelefono(data.usuarioAutenticado.telefono || "");
-            }
+          } catch (err) {
+            console.warn("Error procesando perfil profesional:", err);
           }
-        } catch (error) {
-          console.error("Error cargando el perfil", error);
-        } finally {
-          setIsLoading(false);
+        } else if (showProFields && perfilResult.status === "rejected") {
+          console.warn(
+            "Error cargando perfil profesional:",
+            perfilResult.reason,
+          );
         }
+
+        if (showProFields && oficiosResponse?.ok) {
+          try {
+            const dataOficios = await oficiosResponse.json();
+            if (active && Array.isArray(dataOficios) && dataOficios.length > 0) {
+              const merged: OficioItem[] = dataOficios.map((o: any) => {
+                const fallback = OFICIOS_CATALOGO.find(
+                  (c) => c.id === Number(o.id),
+                );
+                return {
+                  id: Number(o.id),
+                  nombre:
+                    o.nombre_oficio ||
+                    o.nombre ||
+                    fallback?.nombre ||
+                    `Oficio ${o.id}`,
+                  nombre_oficio: o.nombre_oficio,
+                  descripcion_oficio: o.descripcion_oficio,
+                  requiresLicense: fallback
+                    ? fallback.requiresLicense
+                    : isLicenseRequired(o),
+                  licenseAuthority: fallback?.licenseAuthority,
+                };
+              });
+              setOficiosList(merged);
+            }
+          } catch (errOficios) {
+            console.warn("Error procesando oficios:", errOficios);
+          }
+        } else if (showProFields && oficiosResult.status === "rejected") {
+          console.warn("Error cargando oficios:", oficiosResult.reason);
+        }
+
+        if (showProFields && disponibilidadResponse?.ok) {
+          try {
+            const dataDispo = await disponibilidadResponse.json();
+            if (active && Array.isArray(dataDispo) && dataDispo.length > 0) {
+              setDias((prevDias) =>
+                prevDias.map((dia) => {
+                  const match = dataDispo.find(
+                    (d: any) => d.dia_semana === dia.dia_semana,
+                  );
+                  if (match) {
+                    return {
+                      ...dia,
+                      activo: true,
+                      hora_inicio: match.hora_inicio,
+                      hora_fin: match.hora_fin,
+                    };
+                  }
+                  return { ...dia, activo: false };
+                }),
+              );
+            }
+          } catch (errDispo) {
+            console.warn("Error procesando disponibilidad:", errDispo);
+          }
+        } else if (showProFields && disponibilidadResult.status === "rejected") {
+          console.warn(
+            "Error cargando disponibilidad:",
+            disponibilidadResult.reason,
+          );
+        }
+
+        if (active) setIsLoading(false);
       };
 
       fetchProfile();
-    }, [usuario]),
+      return () => {
+        active = false;
+      };
+    }, [usuario, showProFields]),
   );
 
   const handleSave = async () => {
@@ -662,6 +782,7 @@ export default function EditProfileScreen() {
     }
 
     setIsSaving(true);
+    setSaveStage("Preparando cambios...");
 
     try {
       const isEphemeralUri =
@@ -670,22 +791,30 @@ export default function EditProfileScreen() {
         avatarUri.startsWith("content://");
 
       let updatedFotoUrl: string | undefined = undefined;
-      let response: Response;
 
+      // La foto debe subirse primero para obtener su URL estable. Si falla,
+      // se aborta el guardado conservando todos los datos del formulario.
       if (isEphemeralUri) {
+        setSaveStage("Subiendo foto de perfil...");
         try {
           const rawFilename = avatarUri.split("/").pop() || "perfil.jpg";
           const extMatch = /\.(jpe?g|png|webp|heic)$/i.exec(rawFilename);
           const ext = extMatch ? extMatch[1].toLowerCase() : "jpg";
-          const filename = rawFilename.includes(".") ? rawFilename : `perfil.${ext}`;
+          const filename = rawFilename.includes(".")
+            ? rawFilename
+            : `perfil.${ext}`;
           const mimeType =
             ext === "png"
               ? "image/png"
               : ext === "webp"
-              ? "image/webp"
-              : "image/jpeg";
+                ? "image/webp"
+                : "image/jpeg";
 
-          const filePart = await createFormDataFile(avatarUri, filename, mimeType);
+          const filePart = await createFormDataFile(
+            avatarUri,
+            filename,
+            mimeType,
+          );
           const fotoData = new FormData();
           if (Platform.OS === "web" || filePart instanceof Blob) {
             const finalBlob =
@@ -703,72 +832,84 @@ export default function EditProfileScreen() {
             body: fotoData,
           });
 
-          if (fotoResponse.ok) {
-            const fotoJson = await fotoResponse.json();
-            if (fotoJson.foto_perfil) {
-              updatedFotoUrl = fotoJson.foto_perfil;
-              setAvatarUri(fotoJson.foto_perfil);
-            }
-          } else {
-            console.warn(
-              "Error subiendo la foto, pero continuando con el perfil.",
+          if (!fotoResponse.ok) {
+            const fotoError = await fotoResponse.json().catch(() => ({}));
+            throw new Error(
+              fotoError.error || "El servidor rechazó la foto de perfil.",
             );
           }
-        } catch (fotoErr) {
-          console.warn("No se pudo procesar la foto de perfil:", fotoErr);
+
+          const fotoJson = await fotoResponse.json();
+          if (fotoJson.foto_perfil) {
+            updatedFotoUrl = fotoJson.foto_perfil;
+            setAvatarUri(fotoJson.foto_perfil);
+          }
+        } catch (fotoErr: any) {
+          throw new Error(
+            `No se pudo subir la foto de perfil: ${fotoErr?.message || "error desconocido"}. Tus cambios se conservaron para reintentar.`,
+          );
         }
       }
 
-      if (showProFields && attachedDoc) {
-        const formData = new FormData();
-        formData.append("nombre", nombre.trim());
-        formData.append("apellido", apellido.trim());
-        formData.append("telefono", telefono.trim());
-        const fotoToSend = updatedFotoUrl || (!isEphemeralUri && avatarUri ? avatarUri : undefined);
-        if (fotoToSend) {
-          formData.append("foto_perfil", fotoToSend);
-        }
-        formData.append("descripcion_perfil", bio.trim());
-        formData.append("ubicacion_geografica", zonasCobertura.trim());
-        formData.append("disponible", String(disponible));
-        if (aniosExperiencia.trim()) {
-          formData.append("experiencia", aniosExperiencia.trim());
-          formData.append("anios_experiencia", aniosExperiencia.trim());
-        }
-        formData.append("oficios_ids", JSON.stringify(selectedOficios));
+      const fotoToSend =
+        updatedFotoUrl || (!isEphemeralUri && avatarUri ? avatarUri : undefined);
 
-        try {
-          const docName = attachedDoc.name || "matricula_profesional.pdf";
-          const docMime =
-            attachedDoc.mimeType ||
-            (docName.toLowerCase().endsWith(".pdf")
-              ? "application/pdf"
-              : "image/jpeg");
-          const docPart = await createFormDataFile(
-            attachedDoc.uri,
-            docName,
-            docMime,
-          );
-          if (Platform.OS === "web" || docPart instanceof Blob) {
-            const finalBlob =
-              docPart instanceof Blob &&
-              (!docPart.type || docPart.type === "application/octet-stream")
-                ? docPart.slice(0, docPart.size, docMime)
-                : docPart;
-            formData.append("matricula_documento", finalBlob, docName);
-          } else {
-            (formData as any).append("matricula_documento", docPart);
+      setSaveStage(
+        showProFields
+          ? "Guardando perfil y disponibilidad..."
+          : "Guardando perfil...",
+      );
+
+      const guardarPerfil = async (): Promise<Response> => {
+        if (showProFields && attachedDoc) {
+          const formData = new FormData();
+          formData.append("nombre", nombre.trim());
+          formData.append("apellido", apellido.trim());
+          formData.append("telefono", telefono.trim());
+          if (fotoToSend) {
+            formData.append("foto_perfil", fotoToSend);
           }
-        } catch (docErr) {
-          console.error("Error al preparar documento adjunto:", docErr);
+          formData.append("descripcion_perfil", bio.trim());
+          formData.append("ubicacion_geografica", zonasCobertura.trim());
+          formData.append("disponible", String(disponible));
+          if (aniosExperiencia.trim()) {
+            formData.append("experiencia", aniosExperiencia.trim());
+            formData.append("anios_experiencia", aniosExperiencia.trim());
+          }
+          formData.append("oficios_ids", JSON.stringify(selectedOficios));
+
+          try {
+            const docName = attachedDoc.name || "matricula_profesional.pdf";
+            const docMime =
+              attachedDoc.mimeType ||
+              (docName.toLowerCase().endsWith(".pdf")
+                ? "application/pdf"
+                : "image/jpeg");
+            const docPart = await createFormDataFile(
+              attachedDoc.uri,
+              docName,
+              docMime,
+            );
+            if (Platform.OS === "web" || docPart instanceof Blob) {
+              const finalBlob =
+                docPart instanceof Blob &&
+                (!docPart.type || docPart.type === "application/octet-stream")
+                  ? docPart.slice(0, docPart.size, docMime)
+                  : docPart;
+              formData.append("matricula_documento", finalBlob, docName);
+            } else {
+              (formData as any).append("matricula_documento", docPart);
+            }
+          } catch (docErr) {
+            console.error("Error al preparar documento adjunto:", docErr);
+          }
+
+          return apiClient("/api/professionals/profile", {
+            method: "PUT",
+            body: formData,
+          });
         }
 
-        response = await apiClient("/api/professionals/profile", {
-          method: "PUT",
-          body: formData,
-        });
-      } else {
-        const fotoToSend = updatedFotoUrl || (!isEphemeralUri && avatarUri ? avatarUri : undefined);
         const payload: any = {
           nombre: nombre.trim(),
           apellido: apellido.trim(),
@@ -793,30 +934,94 @@ export default function EditProfileScreen() {
           ? "/api/auth/profile"
           : "/api/professionals/profile";
 
-        response = await apiClient(endpoint, {
+        return apiClient(endpoint, {
           method: "PUT",
           body: JSON.stringify(payload),
         });
+      };
+
+      const guardarDisponibilidad = async (): Promise<Response | null> => {
+        if (!showProFields) return null;
+
+        const horariosActivos = dias
+          .filter((d) => d.activo)
+          .map((d) => ({
+            dia_semana: d.dia_semana,
+            hora_inicio: d.hora_inicio,
+            hora_fin: d.hora_fin,
+          }));
+
+        return apiClient("/api/professionals/availability", {
+          method: "PUT",
+          body: JSON.stringify({ horarios: horariosActivos }),
+        });
+      };
+
+      // Perfil y disponibilidad no dependen entre sí una vez resuelta la
+      // foto: se guardan en paralelo y se evalúan por separado.
+      const [perfilResult, disponibilidadResult] = await Promise.allSettled([
+        guardarPerfil(),
+        guardarDisponibilidad(),
+      ]);
+
+      const perfilResponse =
+        perfilResult.status === "fulfilled" ? perfilResult.value : null;
+      const disponibilidadResponse =
+        disponibilidadResult.status === "fulfilled"
+          ? disponibilidadResult.value
+          : null;
+
+      const perfilOk = Boolean(perfilResponse?.ok);
+      const disponibilidadOk =
+        !showProFields || Boolean(disponibilidadResponse?.ok);
+
+      let perfilError = "";
+      if (!perfilOk) {
+        if (perfilResponse) {
+          const errorData = await perfilResponse.json().catch(() => ({}));
+          perfilError =
+            errorData.error ||
+            errorData.message ||
+            "Error al actualizar el perfil.";
+        } else if (perfilResult.status === "rejected") {
+          perfilError =
+            perfilResult.reason?.message || "Error de red al guardar el perfil.";
+        }
       }
 
-      if (response.ok) {
-        setOriginalOficios(selectedOficios);
-        if (showProFields) {
-          const horariosActivos = dias
-            .filter((d) => d.activo)
-            .map((d) => ({
-              dia_semana: d.dia_semana,
-              hora_inicio: d.hora_inicio,
-              hora_fin: d.hora_fin,
-            }));
-
-          await apiClient("/api/professionals/availability", {
-            method: "PUT",
-            body: JSON.stringify({ horarios: horariosActivos }),
-          });
+      let disponibilidadError = "";
+      if (!disponibilidadOk) {
+        if (disponibilidadResponse) {
+          const errorData = await disponibilidadResponse
+            .json()
+            .catch(() => ({}));
+          disponibilidadError =
+            errorData.error ||
+            errorData.message ||
+            "Error al guardar la disponibilidad.";
+        } else if (disponibilidadResult.status === "rejected") {
+          disponibilidadError =
+            disponibilidadResult.reason?.message ||
+            "Error de red al guardar la disponibilidad.";
         }
-        // --- INICIO CÓDIGO TAREA 14 ---
-        // Actualizamos los datos localmente en el contexto pasando el token actual y el usuario modificado
+      }
+
+      if (!perfilOk && !disponibilidadOk) {
+        Alert.alert(
+          "No se pudieron guardar los cambios",
+          `Perfil: ${perfilError}\nDisponibilidad: ${disponibilidadError}\n\nTus datos siguen en el formulario para que reintentes.`,
+          [{ text: "Aceptar" }],
+        );
+        return;
+      }
+
+      setSaveStage("Actualizando caché...");
+
+      // Si el perfil se guardó, actualizamos el contexto local y los oficios
+      // de referencia. La disponibilidad puede haber fallado sin invalidar
+      // esto.
+      if (perfilOk) {
+        setOriginalOficios(selectedOficios);
         if (login && usuario && token) {
           login(token, {
             ...usuario,
@@ -826,29 +1031,50 @@ export default function EditProfileScreen() {
             ...(updatedFotoUrl ? { foto_perfil: updatedFotoUrl } : {}),
           });
         }
+      }
 
+      // Invalidar perfil, servicios y perfil público para que las pantallas
+      // que ya cargaron datos no sigan mostrando la versión anterior.
+      await Promise.allSettled([
+        invalidateApiCache("/api/professionals/profile"),
+        invalidateApiCache("/api/professionals/services"),
+        ...(showProFields
+          ? [invalidateApiCache("/api/professionals/availability")]
+          : []),
+      ]);
+      invalidatePublicServicesCache(usuario?.id);
+
+      if (perfilOk && disponibilidadOk) {
         Alert.alert("Éxito", "Tus datos han sido guardados exitosamente.", [
           { text: "Aceptar", onPress: () => router.back() },
         ]);
-        // --- FIN CÓDIGO TAREA 14 ---
       } else {
-        const errorData = await response.json().catch(() => ({}));
+        const seccion = !perfilOk ? "tu perfil" : "tu disponibilidad";
+        const detalle = !perfilOk ? perfilError : disponibilidadError;
         Alert.alert(
-          "Error al actualizar",
-          errorData.error ||
-            "Tus datos no han podido ser guardados, inténtalo más tarde.",
+          "Guardado parcial",
+          `No pudimos guardar ${seccion}: ${detalle}. Tus datos siguen en el formulario para que reintentes.`,
           [{ text: "Aceptar" }],
         );
       }
-    } catch (error) {
-      console.warn("Error de conexión:", error);
+    } catch (error: any) {
+      console.warn("Error al guardar el perfil:", error);
+      const message = error?.message || "";
+      const isNetworkError =
+        error?.name === "TimeoutError" ||
+        /network|fetch|tiempo de espera|conectar/i.test(message);
+
       Alert.alert(
-        "Error de red",
-        "No se pudo conectar con el servidor. Verifica tu conexión a internet.",
+        isNetworkError ? "Error de red" : "No se pudo guardar",
+        isNetworkError
+          ? "No se pudo conectar con el servidor. Verifica tu conexión a internet. Tus cambios se conservaron para reintentar."
+          : message ||
+              "Tus datos no han podido ser guardados. Tus cambios se conservaron para reintentar.",
         [{ text: "Aceptar" }],
       );
     } finally {
       setIsSaving(false);
+      setSaveStage(null);
     }
   };
 
@@ -869,11 +1095,18 @@ export default function EditProfileScreen() {
         mediaTypes: ["images"],
         allowsEditing: true,
         aspect: [1, 1],
-        quality: 0.8,
+        maxWidth: MAX_PROFILE_IMAGE_WIDTH,
+        maxHeight: MAX_PROFILE_IMAGE_WIDTH,
+        quality: PROFILE_IMAGE_QUALITY,
       });
 
       if (!result.canceled && result.assets && result.assets.length > 0) {
-        setAvatarUri(result.assets[0].uri);
+        const selectedUri = result.assets[0].uri;
+        const preparedUri =
+          Platform.OS === "web"
+            ? await compressWebImageForUpload(selectedUri)
+            : selectedUri;
+        setAvatarUri(preparedUri);
       }
     } catch (error) {
       console.error("Error al seleccionar imagen:", error);
@@ -1517,7 +1750,12 @@ export default function EditProfileScreen() {
                             activeOpacity={0.8}
                           >
                             {isSaving ? (
-                              <ActivityIndicator size="small" color="#FFF" />
+                              <View style={styles.savingRow}>
+                                <ActivityIndicator size="small" color="#FFF" />
+                                <Text style={styles.sendDocButtonText}>
+                                  {saveStage || "Guardando..."}
+                                </Text>
+                              </View>
                             ) : (
                               <>
                                 <Ionicons
@@ -1846,7 +2084,7 @@ export default function EditProfileScreen() {
                 <View style={styles.savingRow}>
                   <ActivityIndicator size="small" color="#FFF" />
                   <Text style={styles.saveButtonText}>
-                    Guardando Cambios...
+                    {saveStage || "Guardando Cambios..."}
                   </Text>
                 </View>
               ) : (
@@ -1882,31 +2120,35 @@ export default function EditProfileScreen() {
         )}
       </ScrollView>
 
-      <ProfilePreviewModal
-        visible={showPreview}
-        onClose={() => setShowPreview(false)}
-        onConfirmSave={handleSave}
-        isCliente={!showProFields}
-        profesionalId={usuario?.id || ""}
-        nombre={nombre}
-        apellido={apellido}
-        email={usuario?.email || ""}
-        telefono={telefono}
-        fotoPerfil={getSafeAvatarUri(avatarUri)}
-        bio={bio}
-        zonasCobertura={zonasCobertura}
-        aniosExperiencia={aniosExperiencia}
-        oficiosNombres={selectedOficios.map(
-          (id) => oficiosList.find((o) => o.id === id)?.nombre || "Oficio",
-        )}
-        horarios={dias
-          .filter((d) => d.activo)
-          .map((d) => ({
-            dia_semana: d.dia_semana,
-            hora_inicio: d.hora_inicio,
-            hora_fin: d.hora_fin,
-          }))}
-      />
+      {showPreview && (
+        <React.Suspense fallback={null}>
+          <ProfilePreviewModal
+            visible={showPreview}
+            onClose={() => setShowPreview(false)}
+            onConfirmSave={handleSave}
+            isCliente={!showProFields}
+            profesionalId={usuario?.id || ""}
+            nombre={nombre}
+            apellido={apellido}
+            email={usuario?.email || ""}
+            telefono={telefono}
+            fotoPerfil={getSafeAvatarUri(avatarUri)}
+            bio={bio}
+            zonasCobertura={zonasCobertura}
+            aniosExperiencia={aniosExperiencia}
+            oficiosNombres={selectedOficios.map(
+              (id) => oficiosList.find((o) => o.id === id)?.nombre || "Oficio",
+            )}
+            horarios={dias
+              .filter((d) => d.activo)
+              .map((d) => ({
+                dia_semana: d.dia_semana,
+                hora_inicio: d.hora_inicio,
+                hora_fin: d.hora_fin,
+              }))}
+          />
+        </React.Suspense>
+      )}
     </KeyboardAvoidingView>
   );
 }

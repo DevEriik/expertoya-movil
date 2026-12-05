@@ -5,7 +5,6 @@ import {
   Text,
   TextInput,
   TouchableOpacity,
-  Image,
   StyleSheet,
   ActivityIndicator,
   Alert,
@@ -13,6 +12,7 @@ import {
   Platform,
 } from 'react-native';
 import { Ionicons } from '@/components/ui/VectorIcons';
+import UserAvatar from '@/components/UserAvatar';
 import { apiClient } from '@/utils/api';
 import { useAuth } from '@/context/AuthContext';
 
@@ -80,10 +80,6 @@ export const ContactModal: React.FC<ContactModalProps> = ({
     }
   };
 
-  const avatarUri =
-    professionalPhoto ||
-    `https://ui-avatars.com/api/?name=${encodeURIComponent(professionalName)}&background=FF8C00&color=fff`;
-
   return (
     <Modal
       visible={visible}
@@ -100,7 +96,11 @@ export const ContactModal: React.FC<ContactModalProps> = ({
             <Ionicons name="close" size={20} color="#64748B" />
           </TouchableOpacity>
           <View style={styles.avatarContainer}>
-            <Image source={{ uri: avatarUri }} style={styles.avatar} />
+            <UserAvatar
+              uri={professionalPhoto}
+              name={professionalName}
+              size={64}
+            />
             <View style={styles.badgeShield}>
               <Ionicons name="shield-checkmark" size={14} color="#FFFFFF" />
             </View>
@@ -180,12 +180,6 @@ const styles = StyleSheet.create({
   avatarContainer: {
     position: 'relative',
     marginBottom: 12,
-  },
-  avatar: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
-    backgroundColor: '#F1F5F9',
   },
   badgeShield: {
     position: 'absolute',

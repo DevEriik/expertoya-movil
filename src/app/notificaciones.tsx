@@ -6,9 +6,16 @@ import { useFocusEffect, useRouter } from "@/navigation/routerCompat";
 import { apiClient } from "@/utils/api";
 import { clearBadge, syncBadgeCount } from "@/utils/badge";
 import { resolverRutaNotificacion } from "@/utils/notificationRouting";
-import { useCallback, useMemo, useState, type ComponentProps } from "react";
+import { setCachedUnreadCount } from "@/utils/notificationsBadgeCache";
+import React, {
+  useCallback,
+  useMemo,
+  useState,
+  type ComponentProps,
+} from "react";
 import {
   ActivityIndicator,
+  Platform,
   RefreshControl,
   ScrollView,
   SectionList,
@@ -134,6 +141,89 @@ function coincideFiltro(item: NotificacionItem, filtro: FilterKey): boolean {
   }
 }
 
+interface NotificacionRowProps {
+  item: NotificacionItem;
+  colors: ReturnType<typeof useTheme>;
+  isDark: boolean;
+  onOpen: (item: NotificacionItem) => void;
+}
+
+const NotificacionRow = React.memo(function NotificacionRow({
+  item,
+  colors,
+  isDark,
+  onOpen,
+}: NotificacionRowProps) {
+  const visual = getVisualStyle(item.tipo, item.critica, isDark);
+
+  return (
+    <TouchableOpacity
+      onPress={() => onOpen(item)}
+      activeOpacity={0.7}
+      style={[
+        styles.item,
+        {
+          backgroundColor: colors.backgroundElement,
+          borderColor: item.leida
+            ? "transparent"
+            : isDark
+              ? "rgba(255, 138, 0, 0.45)"
+              : "rgba(255, 138, 0, 0.35)",
+        },
+      ]}
+    >
+      <View style={[styles.iconContainer, { backgroundColor: visual.bg }]}>
+        <Ionicons
+          name={ICONOS[item.tipo] ?? "notifications-outline"}
+          size={22}
+          color={visual.color}
+        />
+      </View>
+
+      <View style={styles.itemText}>
+        <View style={styles.itemTitleRow}>
+          <Text
+            numberOfLines={1}
+            style={[
+              styles.itemTitle,
+              {
+                color: colors.text,
+                fontWeight: item.leida ? "600" : "800",
+              },
+            ]}
+          >
+            {item.titulo}
+          </Text>
+          <Text style={[styles.itemDate, { color: colors.textSecondary }]}>
+            {formatearFecha(item.createdAt)}
+          </Text>
+          {!item.leida && (
+            <View
+              style={[styles.unreadDot, { backgroundColor: colors.primary }]}
+            />
+          )}
+        </View>
+
+        <Text
+          numberOfLines={2}
+          style={[styles.itemBody, { color: colors.textSecondary }]}
+        >
+          {item.cuerpo}
+        </Text>
+      </View>
+
+      {item.critica && (
+        <Ionicons
+          name="alert-circle"
+          size={18}
+          color="#EF4444"
+          style={{ marginLeft: 8 }}
+        />
+      )}
+    </TouchableOpacity>
+  );
+});
+
 export default function NotificacionesScreen() {
   const router = useRouter();
   const colors = useTheme();
@@ -157,8 +247,11 @@ export default function NotificacionesScreen() {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
 
       const data = await res.json();
+      const noLeidasActuales = Number(data?.noLeidas) || 0;
       setItems(Array.isArray(data?.data) ? data.data : []);
-      setNoLeidas(Number(data?.noLeidas) || 0);
+      setNoLeidas(noLeidasActuales);
+      // La bandeja es la fuente del contador; el badge puede reutilizarlo.
+      setCachedUnreadCount(noLeidasActuales);
     } catch (e) {
       console.warn("No se pudieron cargar las notificaciones:", e);
       setError("No se pudieron cargar las notificaciones.");
@@ -174,7 +267,7 @@ export default function NotificacionesScreen() {
     }, [cargar]),
   );
 
-  const marcarTodas = async () => {
+  const marcarTodas = useCallback(async () => {
     if (noLeidas === 0) return;
 
     try {
@@ -185,30 +278,38 @@ export default function NotificacionesScreen() {
 
       setItems((prev) => prev.map((n) => ({ ...n, leida: true })));
       setNoLeidas(0);
+      setCachedUnreadCount(0);
       await clearBadge();
     } catch (e) {
       console.warn("No se pudieron marcar como leídas:", e);
     }
-  };
+  }, [noLeidas]);
 
-  const abrir = async (item: NotificacionItem) => {
-    if (!item.leida) {
-      setItems((prev) =>
-        prev.map((n) => (n.id === item.id ? { ...n, leida: true } : n)),
-      );
-      setNoLeidas((prev) => Math.max(prev - 1, 0));
-
-      apiClient(`/api/notificaciones/${item.id}/leer`, {
-        method: "PATCH",
-      })
-        .then(() => syncBadgeCount())
-        .catch((e) => {
-          console.warn("No se pudo marcar la notificación como leída:", e);
+  const abrir = useCallback(
+    async (item: NotificacionItem) => {
+      if (!item.leida) {
+        setItems((prev) =>
+          prev.map((n) => (n.id === item.id ? { ...n, leida: true } : n)),
+        );
+        setNoLeidas((prev) => {
+          const next = Math.max(prev - 1, 0);
+          setCachedUnreadCount(next);
+          return next;
         });
-    }
 
-    router.push(resolverRutaNotificacion(item.data));
-  };
+        apiClient(`/api/notificaciones/${item.id}/leer`, {
+          method: "PATCH",
+        })
+          .then(() => syncBadgeCount())
+          .catch((e) => {
+            console.warn("No se pudo marcar la notificación como leída:", e);
+          });
+      }
+
+      router.push(resolverRutaNotificacion(item.data));
+    },
+    [router],
+  );
 
   const sections = useMemo<NotificacionSection[]>(() => {
     const filtrados = items.filter((item) => coincideFiltro(item, filtro));
@@ -237,6 +338,45 @@ export default function NotificacionesScreen() {
     { key: "SOLICITUDES", label: "Solicitudes" },
     { key: "PAGOS", label: "Pagos y alertas" },
   ];
+
+  const renderItem = useCallback(
+    ({ item }: { item: NotificacionItem }) => (
+      <NotificacionRow
+        item={item}
+        colors={colors}
+        isDark={isDark}
+        onOpen={abrir}
+      />
+    ),
+    [abrir, colors, isDark],
+  );
+
+  const keyExtractor = useCallback(
+    (item: NotificacionItem) => item.id,
+    [],
+  );
+
+  const renderSectionHeader = useCallback(
+    ({ section }: { section: NotificacionSection }) => (
+      <View style={styles.sectionHeader}>
+        <Text
+          style={[styles.sectionHeaderTitle, { color: colors.textSecondary }]}
+        >
+          {section.title.toUpperCase()}
+        </Text>
+        <Text
+          style={[styles.sectionHeaderCount, { color: colors.textSecondary }]}
+        >
+          {section.data.length}
+        </Text>
+      </View>
+    ),
+    [colors],
+  );
+
+  const handleRefresh = useCallback(() => {
+    cargar("refresh");
+  }, [cargar]);
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
@@ -338,39 +478,25 @@ export default function NotificacionesScreen() {
       ) : (
         <SectionList
           sections={sections}
-          keyExtractor={(item) => item.id}
+          keyExtractor={keyExtractor}
           stickySectionHeadersEnabled={false}
           contentContainerStyle={
             sections.length === 0 ? styles.emptyContainer : styles.listContent
           }
+          initialNumToRender={8}
+          maxToRenderPerBatch={8}
+          windowSize={7}
+          updateCellsBatchingPeriod={50}
+          removeClippedSubviews={Platform.OS === "android"}
           refreshControl={
             <RefreshControl
               refreshing={refrescando}
-              onRefresh={() => cargar("refresh")}
+              onRefresh={handleRefresh}
               tintColor={colors.primary}
               colors={[colors.primary]}
             />
           }
-          renderSectionHeader={({ section }) => (
-            <View style={styles.sectionHeader}>
-              <Text
-                style={[
-                  styles.sectionHeaderTitle,
-                  { color: colors.textSecondary },
-                ]}
-              >
-                {section.title.toUpperCase()}
-              </Text>
-              <Text
-                style={[
-                  styles.sectionHeaderCount,
-                  { color: colors.textSecondary },
-                ]}
-              >
-                {section.data.length}
-              </Text>
-            </View>
-          )}
+          renderSectionHeader={renderSectionHeader}
           ListEmptyComponent={
             <View style={styles.center}>
               <Ionicons
@@ -410,85 +536,7 @@ export default function NotificacionesScreen() {
               )}
             </View>
           }
-          renderItem={({ item }) => {
-            const visual = getVisualStyle(item.tipo, item.critica, isDark);
-            return (
-              <TouchableOpacity
-                onPress={() => abrir(item)}
-                activeOpacity={0.7}
-                style={[
-                  styles.item,
-                  {
-                    backgroundColor: colors.backgroundElement,
-                    borderColor: item.leida
-                      ? "transparent"
-                      : isDark
-                        ? "rgba(255, 138, 0, 0.45)"
-                        : "rgba(255, 138, 0, 0.35)",
-                  },
-                ]}
-              >
-                <View
-                  style={[styles.iconContainer, { backgroundColor: visual.bg }]}
-                >
-                  <Ionicons
-                    name={ICONOS[item.tipo] ?? "notifications-outline"}
-                    size={22}
-                    color={visual.color}
-                  />
-                </View>
-
-                <View style={styles.itemText}>
-                  <View style={styles.itemTitleRow}>
-                    <Text
-                      numberOfLines={1}
-                      style={[
-                        styles.itemTitle,
-                        {
-                          color: colors.text,
-                          fontWeight: item.leida ? "600" : "800",
-                        },
-                      ]}
-                    >
-                      {item.titulo}
-                    </Text>
-                    <Text
-                      style={[
-                        styles.itemDate,
-                        { color: colors.textSecondary },
-                      ]}
-                    >
-                      {formatearFecha(item.createdAt)}
-                    </Text>
-                    {!item.leida && (
-                      <View
-                        style={[
-                          styles.unreadDot,
-                          { backgroundColor: colors.primary },
-                        ]}
-                      />
-                    )}
-                  </View>
-
-                  <Text
-                    numberOfLines={2}
-                    style={[styles.itemBody, { color: colors.textSecondary }]}
-                  >
-                    {item.cuerpo}
-                  </Text>
-                </View>
-
-                {item.critica && (
-                  <Ionicons
-                    name="alert-circle"
-                    size={18}
-                    color="#EF4444"
-                    style={{ marginLeft: 8 }}
-                  />
-                )}
-              </TouchableOpacity>
-            );
-          }}
+          renderItem={renderItem}
         />
       )}
     </View>

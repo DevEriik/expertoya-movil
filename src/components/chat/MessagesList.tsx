@@ -1,12 +1,11 @@
 import { Ionicons } from "@/components/ui/VectorIcons";
+import UserAvatar from "@/components/UserAvatar";
 import { useAuth } from "@/context/AuthContext";
 import { useRouter } from "@/navigation/routerCompat";
-import { getToken, saveToken } from "@/utils/secureStore";
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useMemo, useState } from "react";
 import {
-  Image,
+  FlatList,
   Modal,
-  ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -15,13 +14,196 @@ import {
 import type { ChatSession, UserRole } from "../../types/chat";
 import { ChatStatusBadge } from "./ChatStatusBadge";
 
+interface ChatRowProps {
+  chat: ChatSession;
+  userId?: string;
+  activeRole: UserRole;
+  colors: any;
+  isDark: boolean;
+  onSelectChat: (chatId: string) => void;
+  onOpenMenu: (chat: ChatSession) => void;
+}
+
+const ChatRow = React.memo(function ChatRow({
+  chat,
+  userId,
+  activeRole,
+  colors,
+  isDark,
+  onSelectChat,
+  onOpenMenu,
+}: ChatRowProps) {
+  const isUserTheProfessional =
+    userId && chat.client?.id
+      ? userId !== chat.client.id
+      : activeRole === "PROFESIONAL";
+  const otherPerson = isUserTheProfessional ? chat.client : chat.professional;
+
+            return (
+              <TouchableOpacity
+                activeOpacity={0.8}
+                onPress={() => onSelectChat(chat.id)}
+                style={[
+                  styles.card,
+                  {
+                    backgroundColor: colors.backgroundElement,
+                    borderColor: isDark ? "#374151" : "#F1F5F9",
+                  },
+                ]}
+                accessible={true}
+                accessibilityRole="button"
+                accessibilityLabel={`Conversación con ${otherPerson.name}, último mensaje: ${chat.lastMessage}`}
+              >
+                <View style={styles.avatarContainer}>
+                  <UserAvatar
+                    uri={otherPerson.avatar}
+                    name={otherPerson.name}
+                    size={52}
+                  />
+                  {chat.unreadCount > 0 && (
+                    <View
+                      style={[
+                        styles.unreadBadge,
+                        { borderColor: colors.backgroundElement },
+                      ]}
+                    >
+                      <Text style={styles.unreadText}>{chat.unreadCount}</Text>
+                    </View>
+                  )}
+                </View>
+
+                <View style={styles.cardContent}>
+                  <View style={styles.topRow}>
+                    <View style={styles.nameRow}>
+                      <Text
+                        style={[styles.name, { color: colors.text }]}
+                        numberOfLines={1}
+                      >
+                        {otherPerson.name}
+                      </Text>
+                      {otherPerson.isVerified && (
+                        <Ionicons
+                          name="checkmark-circle"
+                          size={16}
+                          color="#10B981"
+                          style={styles.checkIcon}
+                        />
+                      )}
+                    </View>
+
+                    <View style={styles.topRightActions}>
+                      <Text
+                        style={[
+                          styles.timestamp,
+                          { color: colors.textSecondary },
+                        ]}
+                      >
+                        {chat.timestamp}
+                      </Text>
+                      <TouchableOpacity
+                        onPress={(e: any) => {
+                          e?.stopPropagation?.();
+                          onOpenMenu(chat);
+                        }}
+                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                        style={styles.moreMenuBtn}
+                        accessibilityLabel="Opciones de conversación"
+                      >
+                        <Ionicons
+                          name="ellipsis-vertical"
+                          size={18}
+                          color={colors.textSecondary}
+                        />
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+
+                  <View style={styles.bottomRow}>
+                    <Text
+                      style={[
+                        styles.lastMessage,
+                        { color: colors.textSecondary },
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {chat.lastMessage || "Sin mensajes aún"}
+                    </Text>
+                    <ChatStatusBadge status={chat.status} isDark={isDark} />
+                  </View>
+                </View>
+              </TouchableOpacity>
+            );
+});
+
+interface EmptyChatsStateProps {
+  tabMode: "ACTIVOS" | "ARCHIVADOS";
+  activeRole: UserRole;
+  colors: any;
+  onSearch: () => void;
+}
+
+const EmptyChatsState = ({
+  tabMode,
+  activeRole,
+  colors,
+  onSearch,
+}: EmptyChatsStateProps) => (
+        <View style={styles.emptyStateCard}>
+          <View style={styles.emptyIconCircle}>
+            <Ionicons
+              name={
+                tabMode === "ARCHIVADOS"
+                  ? "archive-outline"
+                  : "chatbubbles-outline"
+              }
+              size={42}
+              color="#FF8C00"
+            />
+          </View>
+
+          <Text style={[styles.emptyTitle, { color: colors.text }]}>
+            {tabMode === "ARCHIVADOS"
+              ? "No tienes chats archivados"
+              : "No tienes conversaciones activas"}
+          </Text>
+
+          <Text style={[styles.emptySubtitle, { color: colors.textSecondary }]}>
+            {tabMode === "ARCHIVADOS"
+              ? "Las conversaciones que archives desde el menú ⋮ aparecerán aquí."
+              : activeRole === "CLIENTE"
+                ? 'Busca un profesional de oficio en la pestaña Búsqueda y presiona "Contactar" para iniciar una conversación segura.'
+                : "Aún no has recibido consultas de clientes. Cuando un cliente te envíe un mensaje, aparecerá aquí."}
+          </Text>
+
+          {tabMode === "ACTIVOS" && activeRole === "CLIENTE" && (
+            <TouchableOpacity
+              style={styles.searchRedirectBtn}
+              onPress={() => onSearch()}
+              activeOpacity={0.8}
+            >
+              <Ionicons
+                name="search"
+                size={18}
+                color="#FFFFFF"
+                style={{ marginRight: 8 }}
+              />
+              <Text style={styles.searchRedirectBtnText}>
+                Buscar Profesionales
+              </Text>
+            </TouchableOpacity>
+          )}
+        </View>
+);
+
 interface Props {
   chats: ChatSession[];
   archivedChatIds?: string[];
+  dismissedChatIds?: string[];
   onSelectChat: (chatId: string) => void;
   onDeleteChat?: (chatId: string) => void;
   onToggleArchiveChat?: (chatId: string) => void;
   onClearChatMessages?: (chatId: string) => void;
+  onDismissIncomingChat?: (chatId: string) => void;
   activeRole: UserRole;
   colors: any;
   isDark?: boolean;
@@ -49,10 +231,12 @@ function isTrabajoFinalizado(chat: ChatSession): boolean {
 export const MessagesList: React.FC<Props> = ({
   chats,
   archivedChatIds = [],
+  dismissedChatIds = [],
   onSelectChat,
   onDeleteChat,
   onToggleArchiveChat,
   onClearChatMessages,
+  onDismissIncomingChat,
   activeRole,
   colors,
   isDark = false,
@@ -61,7 +245,6 @@ export const MessagesList: React.FC<Props> = ({
   const { usuario } = useAuth();
 
   const [tabMode, setTabMode] = useState<"ACTIVOS" | "ARCHIVADOS">("ACTIVOS");
-  const [dismissedIds, setDismissedIds] = useState<string[]>([]);
   const [menuTargetChat, setMenuTargetChat] = useState<ChatSession | null>(
     null,
   );
@@ -74,30 +257,12 @@ export const MessagesList: React.FC<Props> = ({
     null,
   );
 
-  useEffect(() => {
-    if (!usuario?.id) {
-      setDismissedIds([]);
-      return;
-    }
-    getToken(`dismissed_incoming_chats_${usuario.id}`)
-      .then((raw) => {
-        if (!raw) return setDismissedIds([]);
-        const parsed = JSON.parse(raw);
-        setDismissedIds(Array.isArray(parsed) ? parsed : []);
-      })
-      .catch(() => setDismissedIds([]));
-  }, [usuario?.id]);
-
-  const handleDismissIncomingPrompt = async (chatId: string) => {
-    const next = Array.from(new Set([...dismissedIds, chatId]));
-    setDismissedIds(next);
-    if (usuario?.id) {
-      await saveToken(
-        `dismissed_incoming_chats_${usuario.id}`,
-        JSON.stringify(next),
-      ).catch(() => {});
-    }
-  };
+  const handleDismissIncomingPrompt = useCallback(
+    (chatId: string) => {
+      onDismissIncomingChat?.(chatId);
+    },
+    [onDismissIncomingChat],
+  );
 
   const activeChats = useMemo(
     () => chats.filter((c) => !archivedChatIds.includes(c.id)),
@@ -115,16 +280,71 @@ export const MessagesList: React.FC<Props> = ({
     tabMode === "ACTIVOS" &&
     activeRole === "PROFESIONAL" &&
     activeChats.length > 0
-      ? activeChats.find((c) => !dismissedIds.includes(c.id))
+      ? activeChats.find((c) => !dismissedChatIds.includes(c.id))
       : null;
 
+  const handleSelectChat = useCallback(
+    (chatId: string) => onSelectChat(chatId),
+    [onSelectChat],
+  );
+
+  const handleOpenMenu = useCallback(
+    (chat: ChatSession) => setMenuTargetChat(chat),
+    [],
+  );
+
+  const handleSearchRedirect = useCallback(() => {
+    router.push("/(tabs)/search");
+  }, [router]);
+
+  const keyExtractor = useCallback((chat: ChatSession) => chat.id, []);
+
+  const renderChatItem = useCallback(
+    ({ item }: { item: ChatSession }) => (
+      <ChatRow
+        chat={item}
+        userId={usuario?.id}
+        activeRole={activeRole}
+        colors={colors}
+        isDark={isDark}
+        onSelectChat={handleSelectChat}
+        onOpenMenu={handleOpenMenu}
+      />
+    ),
+    [
+      activeRole,
+      colors,
+      handleOpenMenu,
+      handleSelectChat,
+      isDark,
+      usuario?.id,
+    ],
+  );
+
   return (
-    <ScrollView
-      style={[styles.container, { backgroundColor: colors.background }]}
-      contentContainerStyle={styles.contentContainer}
-      showsVerticalScrollIndicator={false}
-    >
-      <View style={styles.header}>
+    <View style={[styles.container, { backgroundColor: colors.background }]}>
+      <FlatList
+        style={styles.container}
+        contentContainerStyle={styles.contentContainer}
+        showsVerticalScrollIndicator={false}
+        data={displayedChats}
+        keyExtractor={keyExtractor}
+        renderItem={renderChatItem}
+        initialNumToRender={10}
+        maxToRenderPerBatch={8}
+        windowSize={7}
+        updateCellsBatchingPeriod={50}
+        ListEmptyComponent={
+          <EmptyChatsState
+            tabMode={tabMode}
+            activeRole={activeRole}
+            colors={colors}
+            onSearch={handleSearchRedirect}
+          />
+        }
+        ListHeaderComponent={
+          <>
+            <View style={styles.header}>
         <Text style={[styles.title, { color: colors.text }]}>Mensajes</Text>
         <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
           {activeRole === "CLIENTE"
@@ -318,167 +538,9 @@ export const MessagesList: React.FC<Props> = ({
         </View>
       )}
 
-      {displayedChats.length === 0 ? (
-        <View style={styles.emptyStateCard}>
-          <View style={styles.emptyIconCircle}>
-            <Ionicons
-              name={
-                tabMode === "ARCHIVADOS"
-                  ? "archive-outline"
-                  : "chatbubbles-outline"
-              }
-              size={42}
-              color="#FF8C00"
-            />
-          </View>
-
-          <Text style={[styles.emptyTitle, { color: colors.text }]}>
-            {tabMode === "ARCHIVADOS"
-              ? "No tienes chats archivados"
-              : "No tienes conversaciones activas"}
-          </Text>
-
-          <Text style={[styles.emptySubtitle, { color: colors.textSecondary }]}>
-            {tabMode === "ARCHIVADOS"
-              ? "Las conversaciones que archives desde el menú ⋮ aparecerán aquí."
-              : activeRole === "CLIENTE"
-                ? 'Busca un profesional de oficio en la pestaña Búsqueda y presiona "Contactar" para iniciar una conversación segura.'
-                : "Aún no has recibido consultas de clientes. Cuando un cliente te envíe un mensaje, aparecerá aquí."}
-          </Text>
-
-          {tabMode === "ACTIVOS" && activeRole === "CLIENTE" && (
-            <TouchableOpacity
-              style={styles.searchRedirectBtn}
-              onPress={() => router.push("/(tabs)/search")}
-              activeOpacity={0.8}
-            >
-              <Ionicons
-                name="search"
-                size={18}
-                color="#FFFFFF"
-                style={{ marginRight: 8 }}
-              />
-              <Text style={styles.searchRedirectBtnText}>
-                Buscar Profesionales
-              </Text>
-            </TouchableOpacity>
-          )}
-        </View>
-      ) : (
-        <View style={styles.list}>
-          {displayedChats.map((chat) => {
-            const isUserTheProfessional =
-              usuario?.id && chat.client?.id
-                ? usuario.id !== chat.client.id
-                : activeRole === "PROFESIONAL";
-            const otherPerson = isUserTheProfessional
-              ? chat.client
-              : chat.professional;
-
-            const imageSource =
-              typeof otherPerson.avatar === "string" &&
-              otherPerson.avatar.trim() !== ""
-                ? { uri: otherPerson.avatar }
-                : {
-                    uri: `https://ui-avatars.com/api/?name=${encodeURIComponent(
-                      otherPerson.name || "Usuario",
-                    )}&background=283593&color=fff`,
-                  };
-
-            return (
-              <TouchableOpacity
-                key={chat.id}
-                activeOpacity={0.8}
-                onPress={() => onSelectChat(chat.id)}
-                style={[
-                  styles.card,
-                  {
-                    backgroundColor: colors.backgroundElement,
-                    borderColor: isDark ? "#374151" : "#F1F5F9",
-                  },
-                ]}
-                accessible={true}
-                accessibilityRole="button"
-                accessibilityLabel={`Conversación con ${otherPerson.name}, último mensaje: ${chat.lastMessage}`}
-              >
-                <View style={styles.avatarContainer}>
-                  <Image source={imageSource} style={styles.avatar} />
-                  {chat.unreadCount > 0 && (
-                    <View
-                      style={[
-                        styles.unreadBadge,
-                        { borderColor: colors.backgroundElement },
-                      ]}
-                    >
-                      <Text style={styles.unreadText}>{chat.unreadCount}</Text>
-                    </View>
-                  )}
-                </View>
-
-                <View style={styles.cardContent}>
-                  <View style={styles.topRow}>
-                    <View style={styles.nameRow}>
-                      <Text
-                        style={[styles.name, { color: colors.text }]}
-                        numberOfLines={1}
-                      >
-                        {otherPerson.name}
-                      </Text>
-                      {otherPerson.isVerified && (
-                        <Ionicons
-                          name="checkmark-circle"
-                          size={16}
-                          color="#10B981"
-                          style={styles.checkIcon}
-                        />
-                      )}
-                    </View>
-
-                    <View style={styles.topRightActions}>
-                      <Text
-                        style={[
-                          styles.timestamp,
-                          { color: colors.textSecondary },
-                        ]}
-                      >
-                        {chat.timestamp}
-                      </Text>
-                      <TouchableOpacity
-                        onPress={(e: any) => {
-                          e?.stopPropagation?.();
-                          setMenuTargetChat(chat);
-                        }}
-                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                        style={styles.moreMenuBtn}
-                        accessibilityLabel="Opciones de conversación"
-                      >
-                        <Ionicons
-                          name="ellipsis-vertical"
-                          size={18}
-                          color={colors.textSecondary}
-                        />
-                      </TouchableOpacity>
-                    </View>
-                  </View>
-
-                  <View style={styles.bottomRow}>
-                    <Text
-                      style={[
-                        styles.lastMessage,
-                        { color: colors.textSecondary },
-                      ]}
-                      numberOfLines={1}
-                    >
-                      {chat.lastMessage || "Sin mensajes aún"}
-                    </Text>
-                    <ChatStatusBadge status={chat.status} isDark={isDark} />
-                  </View>
-                </View>
-              </TouchableOpacity>
-            );
-          })}
-        </View>
-      )}
+          </>
+        }
+      />
 
       {/* Modal Menú de Opciones por Chat (⋮) */}
       <Modal
@@ -739,7 +801,7 @@ export const MessagesList: React.FC<Props> = ({
           </View>
         </View>
       </Modal>
-    </ScrollView>
+    </View>
   );
 };
 
@@ -903,9 +965,6 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     fontSize: 14.5,
   },
-  list: {
-    gap: 12,
-  },
   card: {
     flexDirection: "row",
     padding: 16,
@@ -916,12 +975,6 @@ const styles = StyleSheet.create({
   avatarContainer: {
     position: "relative",
     marginRight: 14,
-  },
-  avatar: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
-    backgroundColor: "#E2E8F0",
   },
   unreadBadge: {
     position: "absolute",

@@ -1,7 +1,15 @@
-import { ImagePicker } from '@/utils/mediaPicker';
 import { API_URL as BASE_API_URL } from '@/utils/api';
 import { useEffect, useState } from "react";
 import { Alert, Platform } from "react-native";
+
+type ImagePickerAsset = import('@/utils/mediaPicker').ImagePickerAsset;
+type ImagePickerModule = typeof import('@/utils/mediaPicker').ImagePicker;
+
+// Carga el picker nativo recién cuando el usuario adjunta una imagen, para no
+// arrastrar react-native-image-picker/@react-native-documents/picker al Home.
+function loadImagePicker(): ImagePickerModule {
+  return require('@/utils/mediaPicker').ImagePicker;
+}
 
 function enviarMultipart(url: string, formData: FormData) {
   return new Promise<{ status: number; data: any }>((resolve, reject) => {
@@ -28,11 +36,12 @@ export const useDiagnosticoIA = () => {
   const [isLoading, setIsLoading] = useState(false);
   const [oficios, setOficios] = useState<string[]>([]);
   const [imagenSeleccionada, setImagenSeleccionada] =
-    useState<ImagePicker.ImagePickerAsset | null>(null);
+    useState<ImagePickerAsset | null>(null);
 
   useEffect(() => {
     if (Platform.OS !== "android") return;
-    ImagePicker.getPendingResultAsync()
+    loadImagePicker()
+      .getPendingResultAsync()
       .then((result) => {
         if (
           result &&
@@ -73,6 +82,7 @@ export const useDiagnosticoIA = () => {
   };
 
   const seleccionarFoto = async () => {
+    const ImagePicker = loadImagePicker();
     const { status } = await ImagePicker.requestCameraPermissionsAsync();
     if (status !== "granted") {
       Alert.alert("Permiso denegado", "Necesitamos acceso a la cámara.");
@@ -89,6 +99,7 @@ export const useDiagnosticoIA = () => {
   };
 
   const seleccionarDeGaleria = async () => {
+    const ImagePicker = loadImagePicker();
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ["images"],
       allowsEditing: false,

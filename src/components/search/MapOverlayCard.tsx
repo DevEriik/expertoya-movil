@@ -1,9 +1,8 @@
 import { Ionicons } from "@/components/ui/VectorIcons";
+import UserAvatar from "@/components/UserAvatar";
 import { useTheme } from "@/hooks/use-theme";
 import React from "react";
 import {
-  Image,
-  Platform,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -55,19 +54,6 @@ export const MapOverlayCard: React.FC<MapOverlayProps> = ({
     typeof rating === "number" && rating > 0 ? rating.toFixed(1) : "Nuevo";
   const oficiosText =
     selectedPro?.profesiones.map((p) => p.nombre).join(", ") || "Profesional";
-
-  const avatarUri =
-    selectedPro?.usuario.fotoPerfil &&
-    !(
-      Platform.OS === "web" &&
-      selectedPro.usuario.fotoPerfil.startsWith("file://")
-    )
-      ? selectedPro.usuario.fotoPerfil
-      : selectedPro
-        ? `https://ui-avatars.com/api/?name=${encodeURIComponent(
-            `${selectedPro.usuario.nombre} ${selectedPro.usuario.apellido}`,
-          )}`
-        : "";
 
   return (
     <>
@@ -144,7 +130,12 @@ export const MapOverlayCard: React.FC<MapOverlayProps> = ({
               },
             ]}
           >
-            <Image source={{ uri: avatarUri }} style={styles.avatar} />
+            <UserAvatar
+              uri={selectedPro.usuario.fotoPerfil}
+              name={`${selectedPro.usuario.nombre} ${selectedPro.usuario.apellido}`}
+              size={44}
+              style={styles.avatar}
+            />
 
             <View style={styles.infoCol}>
               <Text

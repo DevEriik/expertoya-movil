@@ -6,12 +6,13 @@ import {
 import {
   CommonActions,
   useFocusEffect,
+  useIsFocused,
   useNavigation,
   useNavigationState,
   useRoute,
 } from '@react-navigation/native';
 
-export { useFocusEffect };
+export { useFocusEffect, useIsFocused };
 
 export type Href =
   | string

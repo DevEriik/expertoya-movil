@@ -29,7 +29,7 @@ export interface ServiceCardProps {
   onDelete?: (service: ServicioPublicadoItem) => void;
 }
 
-export default function ServiceCard({
+function ServiceCard({
   service,
   title,
   price,
@@ -368,6 +368,8 @@ export default function ServiceCard({
     </TouchableOpacity>
   );
 }
+
+export default React.memo(ServiceCard);
 
 const styles = StyleSheet.create({
   card: {

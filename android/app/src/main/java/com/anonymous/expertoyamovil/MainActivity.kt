@@ -1,11 +1,23 @@
 package com.anonymous.expertoyamovil
 
+import android.os.Bundle
 import com.facebook.react.ReactActivity
 import com.facebook.react.ReactActivityDelegate
 import com.facebook.react.defaults.DefaultNewArchitectureEntryPoint.fabricEnabled
 import com.facebook.react.defaults.DefaultReactActivityDelegate
+import com.swmansion.rnscreens.fragment.restoration.RNScreensFragmentFactory
+import com.zoontek.rnbootsplash.RNBootSplash
 
 class MainActivity : ReactActivity() {
+
+  override fun onCreate(savedInstanceState: Bundle?) {
+    // react-native-screens >= 4.16 requiere esta factory para restaurar
+    // fragments de forma segura al recrear la actividad.
+    supportFragmentManager.fragmentFactory = RNScreensFragmentFactory()
+    // Muestra el splash nativo hasta que el JS llame a BootSplash.hide().
+    RNBootSplash.init(this, R.style.BootTheme)
+    super.onCreate(savedInstanceState)
+  }
 
   /**
    * Returns the name of the main component registered from JavaScript. This is used to schedule
