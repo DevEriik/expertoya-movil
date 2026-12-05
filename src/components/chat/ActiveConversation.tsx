@@ -50,6 +50,7 @@ import {
   type UserRole,
 } from "../../types/chat";
 import { analizarSeguridadMensaje } from "../../utils/security";
+import { ChatMessagesErrorState, MessageThreadSkeleton } from "./ChatSkeletons";
 import { IncomingCallModal } from "./IncomingCallModal";
 import { OutgoingCallModal } from "./OutgoingCallModal";
 import { VoiceNotePlayer } from "./VoiceNotePlayer";
@@ -896,6 +897,8 @@ export const ActiveConversation: React.FC<Props> = ({
   const {
     mensajes: socketMensajes,
     cargando: cargandoSocket,
+    actualizando: actualizandoHistorial,
+    errorCarga,
     bloqueado: socketBloqueado,
     bloqueoInfo,
     estadoSolicitud,
@@ -1474,6 +1477,11 @@ export const ActiveConversation: React.FC<Props> = ({
     return clearedAt ? [] : chat.messages || [];
   }, [clearedAt, chat.messages, mensajesFiltrados]);
 
+  const hasVisibleMessages = listaMensajes.length > 0;
+  const isInitialLoading = cargandoSocket && !hasVisibleMessages;
+  const isRefreshing = actualizandoHistorial && hasVisibleMessages;
+  const hasLoadError = Boolean(errorCarga) && !hasVisibleMessages;
+
   // La FlatList invertida necesita el mensaje más nuevo en el índice 0.
   const reversedMessages = useMemo(
     () => [...listaMensajes].reverse(),
@@ -1715,6 +1723,13 @@ export const ActiveConversation: React.FC<Props> = ({
               </Text>
             )}
           </View>
+          {isRefreshing && (
+            <ActivityIndicator
+              size="small"
+              color="#FF8C00"
+              style={styles.headerRefreshIndicator}
+            />
+          )}
         </View>
 
         <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
@@ -1936,16 +1951,74 @@ export const ActiveConversation: React.FC<Props> = ({
         );
       })()}
 
-      {cargandoSocket ? (
-        <View style={styles.loadingContainer}>
-          <ActivityIndicator size="small" color="#FF8C00" />
-          <Text style={[styles.loadingText, { color: colors.textSecondary }]}>
-            Sincronizando mensajes...
+      {errorCarga && hasVisibleMessages && (
+        <View
+          style={[
+            styles.refreshErrorBanner,
+            {
+              backgroundColor: isDark ? "rgba(245, 158, 11, 0.12)" : "#FFFBEB",
+              borderColor: isDark ? "rgba(251, 191, 36, 0.35)" : "#FDE68A",
+            },
+          ]}
+        >
+          <Ionicons
+            name="cloud-offline-outline"
+            size={16}
+            color={isDark ? "#FBBF24" : "#B45309"}
+          />
+          <Text
+            style={[
+              styles.refreshErrorText,
+              { color: isDark ? "#FBBF24" : "#92400E" },
+            ]}
+          >
+            No se pudieron actualizar los mensajes.
           </Text>
+          <TouchableOpacity
+            onPress={() => {
+              void recargarHistorial();
+            }}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            <Text style={styles.refreshErrorAction}>Reintentar</Text>
+          </TouchableOpacity>
         </View>
+      )}
+
+      {isInitialLoading ? (
+        <MessageThreadSkeleton colors={colors} isDark={isDark} />
+      ) : hasLoadError ? (
+        <ChatMessagesErrorState
+          colors={colors}
+          isDark={isDark}
+          onRetry={() => {
+            void recargarHistorial();
+          }}
+        />
       ) : (
         <View style={styles.messagesContainer}>
-          {listaMensajes.length === 0 ? (
+          {hasVisibleMessages ? (
+            <FlatList
+              ref={messagesListRef}
+              data={visibleMessages}
+              inverted
+              keyExtractor={messageKeyExtractor}
+              renderItem={renderMessageItem}
+              style={styles.messagesContainer}
+              contentContainerStyle={styles.messagesContent}
+              keyboardShouldPersistTaps="handled"
+              onEndReached={handleLoadOlderMessages}
+              onEndReachedThreshold={0.25}
+              onScroll={handleMessagesScroll}
+              scrollEventThrottle={16}
+              onContentSizeChange={handleContentSizeChange}
+              initialNumToRender={12}
+              maxToRenderPerBatch={10}
+              windowSize={9}
+              updateCellsBatchingPeriod={50}
+              removeClippedSubviews={false}
+            />
+          ) : (
             <View style={styles.emptyConversationContainer}>
               <View style={styles.emptyConversationIconCircle}>
                 <Ionicons
@@ -1970,27 +2043,6 @@ export const ActiveConversation: React.FC<Props> = ({
                   : `Inicia la respuesta para coordinar con ${otherPerson.name}.`}
               </Text>
             </View>
-          ) : (
-            <FlatList
-              ref={messagesListRef}
-              data={visibleMessages}
-              inverted
-              keyExtractor={messageKeyExtractor}
-              renderItem={renderMessageItem}
-              style={styles.messagesContainer}
-              contentContainerStyle={styles.messagesContent}
-              keyboardShouldPersistTaps="handled"
-              onEndReached={handleLoadOlderMessages}
-              onEndReachedThreshold={0.25}
-              onScroll={handleMessagesScroll}
-              scrollEventThrottle={16}
-              onContentSizeChange={handleContentSizeChange}
-              initialNumToRender={12}
-              maxToRenderPerBatch={10}
-              windowSize={9}
-              updateCellsBatchingPeriod={50}
-              removeClippedSubviews={false}
-            />
           )}
 
           {otroUsuarioEscribiendo && (
@@ -2019,7 +2071,10 @@ export const ActiveConversation: React.FC<Props> = ({
         </View>
       )}
 
-      {!estaBloqueado && sugerencias.length > 0 && (
+      {!estaBloqueado &&
+        !isInitialLoading &&
+        !hasLoadError &&
+        sugerencias.length > 0 && (
         <View
           style={[
             styles.suggestionsContainer,
@@ -3431,15 +3486,30 @@ const styles = StyleSheet.create({
     flex: 1,
     lineHeight: 18,
   },
-  loadingContainer: {
-    flex: 1,
-    justifyContent: "center",
-    alignItems: "center",
-    padding: 20,
+  headerRefreshIndicator: {
+    marginLeft: 8,
   },
-  loadingText: {
+  refreshErrorBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginHorizontal: 16,
     marginTop: 8,
-    fontSize: 13,
+    marginBottom: 4,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 12,
+    borderWidth: 1,
+  },
+  refreshErrorText: {
+    flex: 1,
+    fontSize: 12.5,
+    lineHeight: 18,
+  },
+  refreshErrorAction: {
+    fontSize: 12.5,
+    fontWeight: "700",
+    color: "#FF8C00",
   },
   escrowBanner: {
     marginHorizontal: 16,
