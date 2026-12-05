@@ -17,6 +17,7 @@ import {
   Animated,
   AppState,
   Image,
+  InteractionManager,
   Platform,
   Pressable,
   RefreshControl,
@@ -171,7 +172,7 @@ export default function InicioScreen() {
   const colors = useTheme();
   const { isDarkMode, scaleFont } = useAccessibility();
   const { usuario } = useAuth();
-  const { coords } = useLocation();
+  const { coords, getCurrentLocation } = useLocation();
 
   const isFocused = useIsFocused();
   const [appActiva, setAppActiva] = useState(
@@ -195,6 +196,9 @@ export default function InicioScreen() {
   const realtimeConectadoRef = useRef(realtimeConectado);
   realtimeConectadoRef.current = realtimeConectado;
   const contadorInicializadoRef = useRef(false);
+  const recargaPendienteRef = useRef(false);
+  const coordsRef = useRef(coords);
+  coordsRef.current = coords;
 
   const [selectedPro, setSelectedPro] = useState<ProfesionalDestacado | null>(
     null,
@@ -238,14 +242,20 @@ export default function InicioScreen() {
   }, [usuarioEsProfesional]);
 
   const cargarDatosHome = useCallback(async () => {
-    if (cargandoRef.current) return;
+    if (cargandoRef.current) {
+      // Si las coordenadas llegan mientras el primer fetch está en vuelo,
+      // repetimos la carga al terminar para refinar los resultados.
+      recargaPendienteRef.current = true;
+      return;
+    }
     cargandoRef.current = true;
     setActualizando(true);
 
+    const ultimasCoords = coordsRef.current;
     const params = new URLSearchParams();
-    if (coords?.lat && coords?.lng) {
-      params.append("lat", String(coords.lat));
-      params.append("lng", String(coords.lng));
+    if (ultimasCoords?.lat && ultimasCoords?.lng) {
+      params.append("lat", String(ultimasCoords.lat));
+      params.append("lng", String(ultimasCoords.lng));
     }
     const query = params.toString() ? `?${params.toString()}` : "";
 
@@ -310,10 +320,13 @@ export default function InicioScreen() {
     setLoadingPros(false);
     setActualizando(false);
     cargandoRef.current = false;
+
+    if (recargaPendienteRef.current) {
+      recargaPendienteRef.current = false;
+      void cargarDatosHome();
+    }
   }, [
     actualizarContadorSolicitudes,
-    coords?.lat,
-    coords?.lng,
     usuario?.id,
     usuarioEsProfesional,
   ]);
@@ -335,7 +348,19 @@ export default function InicioScreen() {
 
   useEffect(() => {
     cargarDatosHome();
-  }, [cargarDatosHome]);
+  }, [cargarDatosHome, coords?.lat, coords?.lng]);
+
+  // Carga silenciosa: solo consulta el GPS si el permiso ya estaba concedido.
+  // Se difiere para no competir con el primer render ni abrir diálogos.
+  useEffect(() => {
+    if (!isFocused) return;
+
+    const task = InteractionManager.runAfterInteractions(() => {
+      void getCurrentLocation({ requestPermission: false });
+    });
+
+    return () => task.cancel();
+  }, [getCurrentLocation, isFocused]);
 
   // Contador de pendientes en tiempo real a través del socket compartido:
   // no descarga la lista completa de solicitudes.
@@ -380,6 +405,7 @@ export default function InicioScreen() {
         setAppActiva(next === "active");
 
         if (next === "active" && !estabaActiva && isFocusedRef.current) {
+          void getCurrentLocation({ requestPermission: false });
           void cargarDatosHome();
           if (usuarioEsProfesional) void actualizarContadorSolicitudes();
         }
@@ -387,7 +413,12 @@ export default function InicioScreen() {
     );
 
     return () => subscription.remove();
-  }, [actualizarContadorSolicitudes, cargarDatosHome, usuarioEsProfesional]);
+  }, [
+    actualizarContadorSolicitudes,
+    cargarDatosHome,
+    getCurrentLocation,
+    usuarioEsProfesional,
+  ]);
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);

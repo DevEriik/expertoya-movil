@@ -17,13 +17,11 @@ import {
 } from '@/components/GlobalIncomingCallListener';
 import { useAccessibility } from '@/context/AccessibilityContext';
 import { useAuth } from '@/context/AuthContext';
-import { requestLocationPermission } from '@/hooks/useLocation';
 import { syncBadgeCount } from '@/utils/badge';
 import { getSonidoActivo } from '@/utils/notificationPreferences';
 import { resolverRutaNotificacion } from '@/utils/notificationRouting';
 import { setupNotificationChannels } from '@/utils/notifications';
 import * as Notifications from '@/utils/safeNotifications';
-import { getToken, saveToken } from '@/utils/secureStore';
 
 import LoginScreen from '@/app/login';
 import OnboardingRoute from '@/app/onboarding';
@@ -292,27 +290,6 @@ export default function RootNavigator() {
   );
   const initialRouteNameRef = useRef<'login' | '(tabs)' | null>(null);
   const bootstrapReady = !isAuthLoading && !isAccessibilityLoading;
-
-  useEffect(() => {
-    if (!bootstrapReady) return;
-
-    const task = InteractionManager.runAfterInteractions(() => {
-      const pedirPermisoUbicacionInicial = async () => {
-        try {
-          const yaSolicitado = await getToken('location_permission_requested');
-          if (!yaSolicitado) {
-            await requestLocationPermission();
-            await saveToken('location_permission_requested', 'true');
-          }
-        } catch (err) {
-          console.warn('No se pudo solicitar permiso de ubicación en inicio:', err);
-        }
-      };
-      void pedirPermisoUbicacionInicial();
-    });
-
-    return () => task.cancel();
-  }, [bootstrapReady]);
 
   useEffect(() => {
     if (!bootstrapReady) return;

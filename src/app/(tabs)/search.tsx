@@ -12,7 +12,7 @@ import { apiClient } from "@/utils/api";
 import { Coords, COVERAGE_MESSAGE, isInCoverageZone } from "@/utils/geoZone";
 import { getPublicServicesByProfessionalId } from "@/utils/servicesStorage";
 import { Ionicons } from '@/components/ui/VectorIcons';
-import { useLocalSearchParams, useRouter } from '@/navigation/routerCompat';
+import { useLocalSearchParams, useIsFocused, useRouter } from '@/navigation/routerCompat';
 import React, {
   useCallback,
   useEffect,
@@ -25,6 +25,7 @@ import {
   Alert,
   FlatList,
   Image,
+  InteractionManager,
   Platform,
   StyleSheet,
   Text,
@@ -162,6 +163,7 @@ const profesionalKeyExtractor = (item: Profesional) => item._id;
 export default function BusquedaScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const isFocused = useIsFocused();
   const { oficio: oficioParam } = useLocalSearchParams<{ oficio?: string }>();
   const colors = useTheme();
   const { isDarkMode: isDark } = useAccessibility();
@@ -325,14 +327,16 @@ export default function BusquedaScreen() {
     (overrides?: Partial<SearchCriteria>) =>
       runSearch(
         { ...currentCriteria(), ...overrides },
-        { requestLocation: true },
+        { requestLocation: false },
       ),
     [currentCriteria, runSearch],
   );
 
   const handleUseGPS = useCallback(async () => {
     setUseGPS(true);
-    const current = await getCurrentLocation();
+    // Acción explícita del usuario: recién acá se puede abrir el diálogo de
+    // permiso del sistema y forzamos un fix actual.
+    const current = await getCurrentLocation({ forceRefresh: true });
     if (!current) {
       setUseGPS(false);
       return;
@@ -393,7 +397,7 @@ export default function BusquedaScreen() {
     setSelectedProfesion(profesionId);
     void runSearch(
       { ...currentCriteria(), nombre: oficioParam, profesion: profesionId },
-      { requestLocation: true },
+      { requestLocation: false },
     );
   }, [oficioParam, profesionesLoaded, profesiones, currentCriteria, runSearch]);
 
@@ -402,6 +406,18 @@ export default function BusquedaScreen() {
     initialFetchDone.current = true;
     void runSearch(currentCriteria(), { requestLocation: false });
   }, [oficioParam, currentCriteria, runSearch]);
+
+  // Comparte/conserva el fix global. Si está vencido, el provider devuelve el
+  // último valor y refresca en segundo plano sin abrir ningún permiso.
+  useEffect(() => {
+    if (!isFocused) return;
+
+    const task = InteractionManager.runAfterInteractions(() => {
+      void getCurrentLocation({ requestPermission: false });
+    });
+
+    return () => task.cancel();
+  }, [getCurrentLocation, isFocused]);
 
   const profesionalesVisibles = useMemo(() => {
     if (!useGPS || !coords) return profesionales;
