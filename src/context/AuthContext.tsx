@@ -9,6 +9,7 @@ import React, {
 import { DeviceEventEmitter, InteractionManager } from "react-native";
 import { apiClient, clearApiRuntimeCache } from "../utils/api";
 import { clearChatMessageCache } from "../utils/chatMessageCache";
+import { clearServicesCache } from "../utils/servicesStorage";
 import {
   clearAuthToken,
   getAuthToken,
@@ -260,6 +261,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       await Promise.all([
         clearApiRuntimeCache(),
         clearChatMessageCache(),
+        clearServicesCache(),
         clearSessionHint(),
         deleteToken("auth_token"),
         deleteToken("usuario_data"),

@@ -11,12 +11,14 @@ import { apiClient } from "@/utils/api";
 import { isProfesional } from "@/utils/roles";
 import {
   deleteService,
+  getPendingServicesRevalidation,
   getServices,
   MAX_ACTIVE_SERVICES,
   toggleServiceStatus,
 } from "@/utils/servicesStorage";
 import React, { useCallback, useEffect, useState } from "react";
 import {
+  ActivityIndicator,
   Alert,
   DeviceEventEmitter,
   FlatList,
@@ -48,6 +50,7 @@ export default function AccountDetailsScreen() {
   const [isDeletingService, setIsDeletingService] = useState(false);
   const [avatarError, setAvatarError] = useState(false);
   const [solicitudesCount, setSolicitudesCount] = useState(0);
+  const [isRefreshingServices, setIsRefreshingServices] = useState(false);
 
   const [profile, setProfile] = useState({
     nombre: usuario?.nombre || "Usuario",
@@ -65,6 +68,8 @@ export default function AccountDetailsScreen() {
 
   useFocusEffect(
     useCallback(() => {
+      let active = true;
+
       const fetchProfile = async () => {
         try {
           const res = await apiClient("/api/professionals/profile");
@@ -109,9 +114,21 @@ export default function AccountDetailsScreen() {
       };
 
       const loadServices = async () => {
+        if (active) setIsRefreshingServices(false);
+
         try {
+          // Devuelve la copia local al instante (si existe) y revalida atrás.
           const list = await getServices();
+          if (!active) return;
           setServices(list);
+
+          const pending = getPendingServicesRevalidation();
+          if (pending) {
+            setIsRefreshingServices(true);
+            void pending.finally(() => {
+              if (active) setIsRefreshingServices(false);
+            });
+          }
         } catch (e) {
           console.log("Error al cargar servicios:", e);
         }
@@ -120,16 +137,28 @@ export default function AccountDetailsScreen() {
       fetchProfile();
       loadServices();
       fetchSolicitudesCount();
+
+      return () => {
+        active = false;
+      };
     }, [usuario]),
   );
 
   useEffect(() => {
-    const sub = DeviceEventEmitter.addListener("servicesChanged", async () => {
-      const list = await getServices();
-      setServices(list);
+    const changedSub = DeviceEventEmitter.addListener(
+      "servicesChanged",
+      async () => {
+        const list = await getServices();
+        setServices(list);
+      },
+    );
+    const syncedSub = DeviceEventEmitter.addListener("servicesSynced", () => {
+      setIsRefreshingServices(false);
     });
+
     return () => {
-      sub.remove();
+      changedSub.remove();
+      syncedSub.remove();
     };
   }, []);
 
@@ -580,49 +609,58 @@ export default function AccountDetailsScreen() {
                     MIS SERVICIOS PUBLICADOS
                   </Text>
 
-                  <View
-                    style={[
-                      styles.counterPill,
-                      {
-                        backgroundColor:
-                          activeServicesCount >= MAX_ACTIVE_SERVICES
-                            ? "rgba(239, 68, 68, 0.12)"
-                            : isDark
-                              ? "rgba(255, 183, 77, 0.15)"
-                              : "rgba(255, 140, 0, 0.1)",
-                        borderColor:
-                          activeServicesCount >= MAX_ACTIVE_SERVICES
-                            ? "#EF4444"
-                            : colors.primary,
-                      },
-                    ]}
-                  >
-                    <Ionicons
-                      name={
-                        activeServicesCount >= MAX_ACTIVE_SERVICES
-                          ? "alert-circle"
-                          : "layers-outline"
-                      }
-                      size={12}
-                      color={
-                        activeServicesCount >= MAX_ACTIVE_SERVICES
-                          ? "#EF4444"
-                          : colors.primary
-                      }
-                    />
-                    <Text
+                  <View style={styles.servicesHeaderActions}>
+                    {isRefreshingServices && (
+                      <ActivityIndicator
+                        size="small"
+                        color={colors.textSecondary}
+                      />
+                    )}
+
+                    <View
                       style={[
-                        styles.counterPillText,
+                        styles.counterPill,
                         {
-                          color:
+                          backgroundColor:
+                            activeServicesCount >= MAX_ACTIVE_SERVICES
+                              ? "rgba(239, 68, 68, 0.12)"
+                              : isDark
+                                ? "rgba(255, 183, 77, 0.15)"
+                                : "rgba(255, 140, 0, 0.1)",
+                          borderColor:
                             activeServicesCount >= MAX_ACTIVE_SERVICES
                               ? "#EF4444"
                               : colors.primary,
                         },
                       ]}
                     >
-                      {activeServicesCount}/{MAX_ACTIVE_SERVICES} activos
-                    </Text>
+                      <Ionicons
+                        name={
+                          activeServicesCount >= MAX_ACTIVE_SERVICES
+                            ? "alert-circle"
+                            : "layers-outline"
+                        }
+                        size={12}
+                        color={
+                          activeServicesCount >= MAX_ACTIVE_SERVICES
+                            ? "#EF4444"
+                            : colors.primary
+                        }
+                      />
+                      <Text
+                        style={[
+                          styles.counterPillText,
+                          {
+                            color:
+                              activeServicesCount >= MAX_ACTIVE_SERVICES
+                                ? "#EF4444"
+                                : colors.primary,
+                          },
+                        ]}
+                      >
+                        {activeServicesCount}/{MAX_ACTIVE_SERVICES} activos
+                      </Text>
+                    </View>
                   </View>
                 </View>
 
@@ -984,6 +1022,11 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     marginTop: 18,
     marginBottom: 12,
+  },
+  servicesHeaderActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
   },
   counterPill: {
     flexDirection: "row",

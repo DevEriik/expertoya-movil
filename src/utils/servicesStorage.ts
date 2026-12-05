@@ -1,9 +1,27 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { DeviceEventEmitter } from "react-native";
 import { ServicioPublicadoItem } from "@/types/service";
 import { apiClient } from "./api";
-import { getToken, saveToken } from "./secureStore";
+import { deleteToken, getToken } from "./secureStore";
+import { getSessionHint } from "./sessionCache";
 
-const STORAGE_KEY = "expertoya_user_services";
+/**
+ * Caché local de los servicios publicados por el usuario.
+ *
+ * - La lista propia se guarda en AsyncStorage, aislada por usuario, porque
+ *   puede ser grande y no es información sensible. Keychain queda solo para
+ *   el token y datos sensibles.
+ * - Se sirve primero la copia local y se revalida contra la red en segundo
+ *   plano (stale-while-revalidate).
+ * - La clave vieja de Keychain se migra una sola vez y se elimina.
+ */
+const LEGACY_STORAGE_KEY = "expertoya_user_services";
+const STORAGE_PREFIX = "@expertoya:user-services:";
+const SERVICES_CHANGED_EVENT = "servicesChanged";
+const SERVICES_SYNCED_EVENT = "servicesSynced";
+const PUBLIC_SERVICES_CHANGED_EVENT = "publicServicesChanged";
+const SERVICES_REVALIDATE_INTERVAL_MS = 30_000;
+
 export const MAX_ACTIVE_SERVICES = 30;
 
 const DEFAULT_SERVICES: ServicioPublicadoItem[] = [
@@ -37,63 +55,374 @@ const DEFAULT_SERVICES: ServicioPublicadoItem[] = [
   },
 ];
 
-let inMemoryServices: ServicioPublicadoItem[] | null = null;
+type ServicesMemoryCache = {
+  userId: string | null;
+  list: ServicioPublicadoItem[];
+};
 
-export const getServices = async (): Promise<ServicioPublicadoItem[]> => {
+let inMemoryServices: ServicesMemoryCache | null = null;
+let resolvedUserId: string | null = null;
+let servicesGeneration = 0;
+let lastServicesRevalidatedAt = 0;
+let servicesRevalidation: Promise<ServicioPublicadoItem[] | null> | null = null;
+
+let legacyMigration: {
+  userId: string;
+  promise: Promise<ServicioPublicadoItem[] | null>;
+} | null = null;
+
+const publicServicesCache = new Map<string, ServicioPublicadoItem[]>();
+const publicServicesInFlight = new Map<
+  string,
+  Promise<ServicioPublicadoItem[]>
+>();
+let publicServicesGeneration = 0;
+
+const storageKeyFor = (userId: string) => `${STORAGE_PREFIX}${userId}`;
+
+const resolveUserId = async (): Promise<string | null> => {
+  if (resolvedUserId) return resolvedUserId;
+
   try {
-    const res = await apiClient("/api/professionals/services");
-    if (res.ok) {
-      const data = await res.json();
-      if (Array.isArray(data)) {
-        inMemoryServices = data;
-        await persistServices(data);
-        return [...data];
+    const hint = await getSessionHint();
+    const userId = hint?.usuario?.id;
+    if (userId) resolvedUserId = userId;
+  } catch {
+    // Sin hint de sesión se puede operar en memoria, sin persistir por usuario.
+  }
+
+  return resolvedUserId;
+};
+
+const toServicesList = (value: unknown): ServicioPublicadoItem[] | null => {
+  if (!Array.isArray(value)) return null;
+
+  return value.filter(
+    (item): item is ServicioPublicadoItem =>
+      Boolean(item && typeof item === "object" && "id" in (item as object)),
+  );
+};
+
+const parseRawServices = (
+  raw: string | null,
+): ServicioPublicadoItem[] | null => {
+  if (!raw) return null;
+
+  try {
+    return toServicesList(JSON.parse(raw));
+  } catch {
+    return null;
+  }
+};
+
+const areServicesEqual = (
+  a: ServicioPublicadoItem[],
+  b: ServicioPublicadoItem[],
+): boolean => JSON.stringify(a) === JSON.stringify(b);
+
+const getMemoryServices = (
+  userId: string | null,
+): ServicioPublicadoItem[] | null => {
+  if (!inMemoryServices || inMemoryServices.userId !== userId) return null;
+  return inMemoryServices.list;
+};
+
+const setMemoryServices = (
+  userId: string | null,
+  list: ServicioPublicadoItem[],
+): void => {
+  inMemoryServices = { userId, list: [...list] };
+};
+
+const readPersistedServices = async (
+  userId: string | null,
+): Promise<ServicioPublicadoItem[] | null> => {
+  if (!userId) return null;
+
+  const key = storageKeyFor(userId);
+  try {
+    const raw = await AsyncStorage.getItem(key);
+    if (!raw) return null;
+
+    const parsed = parseRawServices(raw);
+    if (parsed === null) {
+      await AsyncStorage.removeItem(key).catch(() => {});
+      return null;
+    }
+
+    return parsed;
+  } catch {
+    await AsyncStorage.removeItem(key).catch(() => {});
+    return null;
+  }
+};
+
+const migrateLegacyServices = (
+  userId: string | null,
+  hasPersistedCache: boolean,
+): Promise<ServicioPublicadoItem[] | null> => {
+  if (!userId) return Promise.resolve(null);
+  if (legacyMigration?.userId === userId) return legacyMigration.promise;
+
+  const promise = (async () => {
+    let raw: string | null = null;
+    try {
+      raw = await getToken(LEGACY_STORAGE_KEY);
+    } catch {
+      return null;
+    }
+
+    if (!raw) return null;
+
+    let legacyList: ServicioPublicadoItem[] | null = null;
+    try {
+      legacyList = toServicesList(JSON.parse(raw));
+    } catch {
+      // JSON corrupto: se descarta la clave vieja más abajo.
+      legacyList = null;
+    }
+
+    if (legacyList !== null && !hasPersistedCache) {
+      try {
+        await AsyncStorage.setItem(
+          storageKeyFor(userId),
+          JSON.stringify(legacyList),
+        );
+      } catch {
+        // Si la escritura falla, se conserva Keychain para reintentar luego.
+        return legacyList;
       }
     }
-  } catch {
-    // Si falla la red, continuar con fallback local
-  }
 
-  if (inMemoryServices) {
-    return [...inMemoryServices];
-  }
+    try {
+      await deleteToken(LEGACY_STORAGE_KEY);
+    } catch {
+      // La migración no debe romper la carga de servicios.
+    }
+
+    return legacyList;
+  })();
+
+  legacyMigration = { userId, promise };
+  return promise;
+};
+
+const persistServices = async (
+  userId: string | null,
+  list: ServicioPublicadoItem[],
+): Promise<void> => {
+  if (!userId) return;
+
+  const key = storageKeyFor(userId);
   try {
-    const raw = await getToken(STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) {
-        inMemoryServices = parsed;
-        return [...inMemoryServices];
-      }
+    await AsyncStorage.setItem(key, JSON.stringify(list));
+
+    // Si mientras se escribía ocurrió logout/401 o una actualización más
+    // reciente, dejar en disco el estado actual y no el que llegó tarde.
+    const latest = inMemoryServices;
+    if (!latest || latest.userId !== userId) {
+      await AsyncStorage.removeItem(key).catch(() => {});
+    } else if (!areServicesEqual(latest.list, list)) {
+      await AsyncStorage.setItem(key, JSON.stringify(latest.list)).catch(
+        () => {},
+      );
     }
   } catch (err) {
-    console.warn("Error leyendo servicios del almacenamiento local:", err);
+    console.error("Error al persistir servicios:", err);
+  }
+};
+
+const fetchServicesFromNetwork = async (
+  userId: string | null,
+): Promise<ServicioPublicadoItem[] | null> => {
+  const generation = servicesGeneration;
+
+  try {
+    const res = await apiClient("/api/professionals/services");
+    if (!res.ok) return null;
+
+    const data = await res.json();
+    if (generation !== servicesGeneration) return null;
+    if (!Array.isArray(data)) return null;
+
+    // Si la sesión cambió mientras la request estaba en vuelo, descartar.
+    const currentUserId = await resolveUserId();
+    if (currentUserId !== userId) return null;
+
+    return toServicesList(data);
+  } catch {
+    return null;
+  }
+};
+
+const startServicesRevalidation = (
+  userId: string | null,
+  baseList: ServicioPublicadoItem[] | null,
+  force = false,
+): Promise<ServicioPublicadoItem[] | null> => {
+  if (servicesRevalidation) return servicesRevalidation;
+
+  if (
+    !force &&
+    Date.now() - lastServicesRevalidatedAt < SERVICES_REVALIDATE_INTERVAL_MS
+  ) {
+    return Promise.resolve(baseList);
   }
 
-  inMemoryServices = [];
-  return [];
+  const generation = servicesGeneration;
+  lastServicesRevalidatedAt = Date.now();
+
+  let request: Promise<ServicioPublicadoItem[] | null>;
+  request = (async () => {
+    const fresh = await fetchServicesFromNetwork(userId);
+    if (!fresh || generation !== servicesGeneration) return baseList;
+
+    const previous =
+      inMemoryServices?.userId === userId ? inMemoryServices.list : baseList;
+
+    if (!previous || !areServicesEqual(previous, fresh)) {
+      setMemoryServices(userId, fresh);
+      await persistServices(userId, fresh);
+      if (generation === servicesGeneration) {
+        DeviceEventEmitter.emit(SERVICES_CHANGED_EVENT);
+      }
+    }
+
+    return fresh;
+  })()
+    .catch(() => baseList)
+    .finally(() => {
+      if (servicesRevalidation === request) {
+        servicesRevalidation = null;
+      }
+      DeviceEventEmitter.emit(SERVICES_SYNCED_EVENT);
+    });
+
+  servicesRevalidation = request;
+  return request;
 };
+
+const applyServicesMutation = async (
+  userId: string | null,
+  list: ServicioPublicadoItem[],
+): Promise<void> => {
+  // Invalida revalidaciones en vuelo para que no pisen el resultado local.
+  servicesGeneration += 1;
+
+  setMemoryServices(userId, list);
+  lastServicesRevalidatedAt = Date.now();
+
+  await persistServices(userId, list);
+
+  // Los servicios públicos del propio profesional pueden haber cambiado.
+  publicServicesGeneration += 1;
+  publicServicesCache.clear();
+  publicServicesInFlight.clear();
+
+  DeviceEventEmitter.emit(SERVICES_CHANGED_EVENT);
+};
+
+const fetchPublicServices = (
+  professionalId: string,
+): Promise<ServicioPublicadoItem[]> => {
+  const inFlight = publicServicesInFlight.get(professionalId);
+  if (inFlight) return inFlight;
+
+  const generation = publicServicesGeneration;
+
+  let request: Promise<ServicioPublicadoItem[]>;
+  request = (async () => {
+    try {
+      const res = await apiClient(
+        `/api/professionals/public/${professionalId}/services`,
+        {
+          useToken: false,
+        },
+      );
+
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data) && generation === publicServicesGeneration) {
+          const list = data as ServicioPublicadoItem[];
+          const previous = publicServicesCache.get(professionalId);
+
+          publicServicesCache.set(professionalId, list);
+
+          if (!previous || !areServicesEqual(previous, list)) {
+            DeviceEventEmitter.emit(PUBLIC_SERVICES_CHANGED_EVENT, {
+              professionalId,
+              services: list,
+            });
+          }
+
+          return list;
+        }
+      }
+    } catch (err) {
+      console.warn("Error obteniendo servicios públicos del profesional:", err);
+    }
+
+    return publicServicesCache.get(professionalId) ?? [];
+  })().finally(() => {
+    if (publicServicesInFlight.get(professionalId) === request) {
+      publicServicesInFlight.delete(professionalId);
+    }
+  });
+
+  publicServicesInFlight.set(professionalId, request);
+  return request;
+};
+
+export const getServices = async (): Promise<ServicioPublicadoItem[]> => {
+  const userId = await resolveUserId();
+
+  const memory = getMemoryServices(userId);
+  if (memory !== null) {
+    void migrateLegacyServices(userId, true);
+    void startServicesRevalidation(userId, memory);
+    return [...memory];
+  }
+
+  const persisted = await readPersistedServices(userId);
+  if (persisted !== null) {
+    setMemoryServices(userId, persisted);
+    void migrateLegacyServices(userId, true);
+    void startServicesRevalidation(userId, persisted);
+    return [...persisted];
+  }
+
+  const migrated = await migrateLegacyServices(userId, false);
+  if (migrated !== null) {
+    setMemoryServices(userId, migrated);
+    void startServicesRevalidation(userId, migrated);
+    return [...migrated];
+  }
+
+  // Primera carga sin caché: es la única vez que se espera la red.
+  const fresh = await startServicesRevalidation(userId, null, true);
+  return fresh ?? [];
+};
+
+/**
+ * Permite a la UI mostrar un indicador discreto mientras la revalidación en
+ * segundo plano disparada por `getServices` sigue en curso.
+ */
+export const getPendingServicesRevalidation = (): Promise<
+  ServicioPublicadoItem[] | null
+> | null => servicesRevalidation;
 
 export const getPublicServicesByProfessionalId = async (
   professionalId: string,
 ): Promise<ServicioPublicadoItem[]> => {
-  try {
-    const res = await apiClient(
-      `/api/professionals/public/${professionalId}/services`,
-      {
-        useToken: false,
-      },
-    );
-    if (res.ok) {
-      const data = await res.json();
-      if (Array.isArray(data)) {
-        return data;
-      }
-    }
-  } catch (err) {
-    console.warn("Error obteniendo servicios públicos del profesional:", err);
+  if (!professionalId) return [];
+
+  const cached = publicServicesCache.get(professionalId);
+  if (cached !== undefined) {
+    void fetchPublicServices(professionalId);
+    return [...cached];
   }
-  return [];
+
+  return fetchPublicServices(professionalId);
 };
 
 export const getServiceById = async (
@@ -137,7 +466,6 @@ export const saveService = async (
       const json = await res.json();
       const saved: ServicioPublicadoItem = json.servicio || json;
       await syncLocalAfterSave(saved, isEditing);
-      DeviceEventEmitter.emit("servicesChanged");
       return saved;
     } else {
       const errJson = await res.json().catch(() => null);
@@ -172,9 +500,7 @@ export const saveService = async (
     updatedList = [savedItem, ...current];
   }
 
-  inMemoryServices = updatedList;
-  await persistServices(updatedList);
-  DeviceEventEmitter.emit("servicesChanged");
+  await applyServicesMutation(await resolveUserId(), updatedList);
   return savedItem;
 };
 
@@ -182,15 +508,15 @@ const syncLocalAfterSave = async (
   item: ServicioPublicadoItem,
   isEditing: boolean,
 ) => {
-  const current = inMemoryServices || (await getServices());
+  const userId = await resolveUserId();
+  const current = getMemoryServices(userId) ?? (await getServices());
   let updated: ServicioPublicadoItem[];
   if (isEditing) {
     updated = current.map((s) => (s.id === item.id ? item : s));
   } else {
     updated = [item, ...current];
   }
-  inMemoryServices = updated;
-  await persistServices(updated);
+  await applyServicesMutation(userId, updated);
 };
 
 export const toggleServiceStatus = async (
@@ -227,7 +553,6 @@ export const toggleServiceStatus = async (
         servicio_activo: newStatus,
       };
       await syncLocalAfterSave(updated, true);
-      DeviceEventEmitter.emit("servicesChanged");
       return updated;
     }
   } catch {
@@ -239,9 +564,7 @@ export const toggleServiceStatus = async (
     servicio_activo: newStatus,
   };
   const updatedList = current.map((s) => (s.id === id ? updatedItem : s));
-  inMemoryServices = updatedList;
-  await persistServices(updatedList);
-  DeviceEventEmitter.emit("servicesChanged");
+  await applyServicesMutation(await resolveUserId(), updatedList);
   return updatedItem;
 };
 
@@ -254,11 +577,10 @@ export const deleteService = async (id: string): Promise<void> => {
     // fallback
   }
 
-  const current = await getServices();
+  const userId = await resolveUserId();
+  const current = getMemoryServices(userId) ?? (await getServices());
   const updatedList = current.filter((s) => s.id !== id);
-  inMemoryServices = updatedList;
-  await persistServices(updatedList);
-  DeviceEventEmitter.emit("servicesChanged");
+  await applyServicesMutation(userId, updatedList);
 };
 
 export const getActiveServicesCount = async (): Promise<number> => {
@@ -266,10 +588,35 @@ export const getActiveServicesCount = async (): Promise<number> => {
   return all.filter((s) => s.servicio_activo).length;
 };
 
-const persistServices = async (list: ServicioPublicadoItem[]) => {
+/**
+ * Limpia la caché de servicios propia y las cachés públicas en memoria.
+ * Se usa en logout y 401 para no filtrar datos entre sesiones.
+ */
+export const clearServicesCache = async (): Promise<void> => {
+  servicesGeneration += 1;
+  publicServicesGeneration += 1;
+
+  inMemoryServices = null;
+  resolvedUserId = null;
+  lastServicesRevalidatedAt = 0;
+  servicesRevalidation = null;
+  legacyMigration = null;
+  publicServicesCache.clear();
+  publicServicesInFlight.clear();
+
   try {
-    await saveToken(STORAGE_KEY, JSON.stringify(list));
-  } catch (err) {
-    console.error("Error al persistir servicios:", err);
+    const keys = await AsyncStorage.getAllKeys();
+    const keysToRemove = keys.filter((key) => key.startsWith(STORAGE_PREFIX));
+    if (keysToRemove.length > 0) {
+      await AsyncStorage.removeMany(keysToRemove);
+    }
+  } catch {
+    // No bloquear logout/401 por un fallo de almacenamiento.
+  }
+
+  try {
+    await deleteToken(LEGACY_STORAGE_KEY);
+  } catch {
+    // La clave vieja es solo una optimización.
   }
 };
