@@ -4,6 +4,7 @@ import { useAuth } from "@/context/AuthContext";
 import { useRouter } from "@/navigation/routerCompat";
 import React, { useCallback, useMemo, useState } from "react";
 import {
+  ActivityIndicator,
   FlatList,
   Modal,
   StyleSheet,
@@ -12,6 +13,7 @@ import {
   View,
 } from "react-native";
 import type { ChatSession, UserRole } from "../../types/chat";
+import { ChatListErrorState, ConversationListSkeleton } from "./ChatSkeletons";
 import { ChatStatusBadge } from "./ChatStatusBadge";
 
 interface ChatRowProps {
@@ -207,6 +209,10 @@ interface Props {
   activeRole: UserRole;
   colors: any;
   isDark?: boolean;
+  isInitialLoading?: boolean;
+  isRefreshing?: boolean;
+  loadError?: string | null;
+  onRetry?: () => void;
 }
 
 function isTrabajoFinalizado(chat: ChatSession): boolean {
@@ -240,6 +246,10 @@ export const MessagesList: React.FC<Props> = ({
   activeRole,
   colors,
   isDark = false,
+  isInitialLoading = false,
+  isRefreshing = false,
+  loadError = null,
+  onRetry,
 }) => {
   const router = useRouter();
   const { usuario } = useAuth();
@@ -275,6 +285,7 @@ export const MessagesList: React.FC<Props> = ({
   );
 
   const displayedChats = tabMode === "ACTIVOS" ? activeChats : archivedChats;
+  const showCounts = !isInitialLoading || chats.length > 0;
 
   const incomingChat =
     tabMode === "ACTIVOS" &&
@@ -335,17 +346,36 @@ export const MessagesList: React.FC<Props> = ({
         windowSize={7}
         updateCellsBatchingPeriod={50}
         ListEmptyComponent={
-          <EmptyChatsState
-            tabMode={tabMode}
-            activeRole={activeRole}
-            colors={colors}
-            onSearch={handleSearchRedirect}
-          />
+          isInitialLoading ? (
+            <ConversationListSkeleton colors={colors} isDark={isDark} />
+          ) : loadError && chats.length === 0 ? (
+            <ChatListErrorState
+              colors={colors}
+              isDark={isDark}
+              onRetry={onRetry}
+            />
+          ) : (
+            <EmptyChatsState
+              tabMode={tabMode}
+              activeRole={activeRole}
+              colors={colors}
+              onSearch={handleSearchRedirect}
+            />
+          )
         }
         ListHeaderComponent={
           <>
             <View style={styles.header}>
-        <Text style={[styles.title, { color: colors.text }]}>Mensajes</Text>
+        <View style={styles.titleRow}>
+          <Text style={[styles.title, { color: colors.text }]}>Mensajes</Text>
+          {isRefreshing && (
+            <ActivityIndicator
+              size="small"
+              color="#FF8C00"
+              style={styles.refreshIndicator}
+            />
+          )}
+        </View>
         <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
           {activeRole === "CLIENTE"
             ? "Comunícate de forma segura con profesionales de confianza."
@@ -377,7 +407,7 @@ export const MessagesList: React.FC<Props> = ({
                 { color: tabMode === "ACTIVOS" ? "#FFFFFF" : colors.text },
               ]}
             >
-              Activos ({activeChats.length})
+              {showCounts ? `Activos (${activeChats.length})` : "Activos"}
             </Text>
           </TouchableOpacity>
 
@@ -413,11 +443,47 @@ export const MessagesList: React.FC<Props> = ({
                 { color: tabMode === "ARCHIVADOS" ? "#FFFFFF" : colors.text },
               ]}
             >
-              Archivados ({archivedChats.length})
+              {showCounts
+                ? `Archivados (${archivedChats.length})`
+                : "Archivados"}
             </Text>
           </TouchableOpacity>
         </View>
       </View>
+
+      {loadError && chats.length > 0 && (
+        <View
+          style={[
+            styles.refreshErrorBanner,
+            {
+              backgroundColor: isDark ? "rgba(245, 158, 11, 0.12)" : "#FFFBEB",
+              borderColor: isDark ? "rgba(251, 191, 36, 0.35)" : "#FDE68A",
+            },
+          ]}
+        >
+          <Ionicons
+            name="cloud-offline-outline"
+            size={16}
+            color={isDark ? "#FBBF24" : "#B45309"}
+          />
+          <Text
+            style={[
+              styles.refreshErrorText,
+              { color: isDark ? "#FBBF24" : "#92400E" },
+            ]}
+          >
+            {loadError}
+          </Text>
+          {onRetry && (
+            <TouchableOpacity
+              onPress={onRetry}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            >
+              <Text style={styles.refreshErrorAction}>Reintentar</Text>
+            </TouchableOpacity>
+          )}
+        </View>
+      )}
 
       {incomingChat && (
         <View
@@ -819,15 +885,42 @@ const styles = StyleSheet.create({
     marginBottom: 20,
     marginTop: 4,
   },
+  titleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+  },
   title: {
     fontSize: 32,
     fontWeight: "800",
     letterSpacing: -0.5,
   },
+  refreshIndicator: {
+    marginLeft: 10,
+  },
   subtitle: {
     fontSize: 14,
     marginTop: 4,
     lineHeight: 20,
+  },
+  refreshErrorBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginBottom: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: 12,
+    borderWidth: 1,
+  },
+  refreshErrorText: {
+    flex: 1,
+    fontSize: 12.5,
+    lineHeight: 18,
+  },
+  refreshErrorAction: {
+    fontSize: 12.5,
+    fontWeight: "700",
+    color: "#FF8C00",
   },
   filterTabsRow: {
     flexDirection: "row",

@@ -1,3 +1,4 @@
+import { MessageThreadSkeleton } from "@/components/chat/ChatSkeletons";
 import { MessagesList } from "@/components/chat/MessagesList";
 import { useAccessibility } from "@/context/AccessibilityContext";
 import { useAuth } from "@/context/AuthContext";
@@ -72,7 +73,7 @@ export default function ChatScreen() {
   const { isDarkMode: isDark } = useAccessibility();
   const { chatId } = useLocalSearchParams<{ chatId?: string }>();
 
-  const { usuario, token } = useAuth();
+  const { usuario, token, isLoading: authLoading } = useAuth();
   const activeRole: UserRole =
     usuario?.rol === "PROFESIONAL" || usuario?.profesional != null
       ? "PROFESIONAL"
@@ -85,6 +86,10 @@ export default function ChatScreen() {
   );
   const preferencesRef = useRef<ChatPreferences>(DEFAULT_CHAT_PREFERENCES);
   const [activeChatId, setActiveChatId] = useState<string | null>(null);
+  const [isInitialLoading, setIsInitialLoading] = useState(true);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const hasResolvedRef = useRef(false);
   const fetchInFlightRef = useRef<Promise<void> | null>(null);
   const sessionKey = `${usuario?.id ?? ""}:${activeRole}`;
   const sessionKeyRef = useRef(sessionKey);
@@ -161,6 +166,10 @@ export default function ChatScreen() {
     if (!userId) {
       chatsRef.current = [];
       setChats([]);
+      hasResolvedRef.current = !authLoading;
+      setIsInitialLoading(authLoading);
+      setIsRefreshing(false);
+      setLoadError(null);
       return;
     }
 
@@ -168,7 +177,11 @@ export default function ChatScreen() {
     const next = cached?.chats ?? [];
     chatsRef.current = next;
     setChats(next);
-  }, [sessionKey, usuario?.id, activeRole]);
+    hasResolvedRef.current = cached !== null;
+    setIsInitialLoading(cached === null);
+    setIsRefreshing(false);
+    setLoadError(null);
+  }, [sessionKey, usuario?.id, activeRole, authLoading]);
 
   const fetchConversaciones = useCallback(
     async (options?: { force?: boolean }) => {
@@ -176,11 +189,18 @@ export default function ChatScreen() {
       if (!userId || !token) {
         chatsRef.current = [];
         setChats([]);
+        setIsInitialLoading(false);
+        setIsRefreshing(false);
+        setLoadError(null);
         return;
       }
 
       const cached = readConversationCache(userId, activeRole);
       if (cached && !options?.force && isConversationCacheFresh(cached)) {
+        hasResolvedRef.current = true;
+        setIsInitialLoading(false);
+        setIsRefreshing(false);
+        setLoadError(null);
         return;
       }
 
@@ -189,6 +209,15 @@ export default function ChatScreen() {
       }
 
       const requestSessionKey = sessionKeyRef.current;
+      const hasDataBeforeRequest =
+        cached !== null || hasResolvedRef.current || chatsRef.current.length > 0;
+
+      if (hasDataBeforeRequest) {
+        setIsRefreshing(true);
+      } else {
+        setIsInitialLoading(true);
+      }
+      setLoadError(null);
 
       let request: Promise<void>;
       request = (async () => {
@@ -206,12 +235,32 @@ export default function ChatScreen() {
 
           if (Array.isArray(data?.conversaciones)) {
             commitChats(sortChatsByRecent(data.conversaciones));
-          } else if (!readConversationCache(userId, activeRole)) {
-            commitChats([]);
+            hasResolvedRef.current = true;
+            setLoadError(null);
+          } else {
+            // Un error HTTP o una respuesta inválida no debe convertirse en un
+            // vacío legítimo ni contaminar la caché con una lista falsa.
+            setLoadError(
+              hasDataBeforeRequest
+                ? "No se pudieron actualizar las conversaciones."
+                : "No pudimos cargar tus conversaciones.",
+            );
           }
         } catch (err) {
           console.error("Error al cargar conversaciones:", err);
           // Ante un fallo se conserva la lista cacheada/en pantalla.
+          if (sessionKeyRef.current === requestSessionKey) {
+            setLoadError(
+              hasDataBeforeRequest
+                ? "No se pudieron actualizar las conversaciones."
+                : "No pudimos cargar tus conversaciones.",
+            );
+          }
+        } finally {
+          if (sessionKeyRef.current === requestSessionKey) {
+            setIsInitialLoading(false);
+            setIsRefreshing(false);
+          }
         }
       })();
 
@@ -244,11 +293,16 @@ export default function ChatScreen() {
 
       const cached = readConversationCache(usuario.id, activeRole);
       if (cached) {
+        hasResolvedRef.current = true;
+        setIsInitialLoading(false);
         if (chatsRef.current.length === 0) {
           chatsRef.current = cached.chats;
           setChats(cached.chats);
         }
-        if (isConversationCacheFresh(cached)) return;
+        if (isConversationCacheFresh(cached)) {
+          setIsRefreshing(false);
+          return;
+        }
       }
 
       void fetchConversaciones();
@@ -546,10 +600,15 @@ export default function ChatScreen() {
       {activeChat ? (
         <React.Suspense
           fallback={
-            <View style={{ flex: 1, backgroundColor: colors.background }} />
+            <View
+              style={{ flex: 1, backgroundColor: colors.background }}
+            >
+              <MessageThreadSkeleton colors={colors} isDark={isDark} />
+            </View>
           }
         >
           <ActiveConversation
+            key={activeChat.id}
             chat={activeChat}
             activeRole={activeRole}
             colors={colors}
@@ -572,6 +631,12 @@ export default function ChatScreen() {
           activeRole={activeRole}
           colors={colors}
           isDark={isDark}
+          isInitialLoading={isInitialLoading}
+          isRefreshing={isRefreshing}
+          loadError={loadError}
+          onRetry={() => {
+            void fetchConversaciones({ force: true });
+          }}
         />
       )}
     </View>
