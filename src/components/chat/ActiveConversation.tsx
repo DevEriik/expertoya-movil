@@ -2,8 +2,13 @@ import { Ionicons } from "@/components/ui/VectorIcons";
 import { useAccessibility } from "@/context/AccessibilityContext";
 import { useAuth } from "@/context/AuthContext";
 import { useChatSocket } from "@/hooks/useChatSocket";
-import { useRouter } from "@/navigation/routerCompat";
+import { useIsFocused, useRouter } from "@/navigation/routerCompat";
 import { apiClient } from "@/utils/api";
+import {
+  getCachedChatSuggestionsSync,
+  readCachedChatSuggestions,
+  writeCachedChatSuggestions,
+} from "@/utils/chatSuggestionsCache";
 import { renderPortal } from "@/utils/portal";
 import React, {
   useCallback,
@@ -16,6 +21,7 @@ import {
   ActivityIndicator,
   Alert,
   Animated,
+  AppState,
   FlatList,
   Image,
   KeyboardAvoidingView,
@@ -116,6 +122,8 @@ type ChatMessageItem = Message;
 
 const INITIAL_VISIBLE_MESSAGES = 40;
 const MESSAGES_PAGE_SIZE = 40;
+// Refresco automático de sugerencias IA: como máximo una vez por minuto.
+const SUGGESTIONS_REFRESH_THROTTLE_MS = 60_000;
 
 const renderStatusTicks = (msg: ChatMessageItem, isCurrentUser: boolean) => {
   if (!isCurrentUser) return null;
@@ -823,9 +831,6 @@ export const ActiveConversation: React.FC<Props> = ({
   onSendMessage,
 }) => {
   const [inputText, setInputText] = useState("");
-  const [sugerencias, setSugerencias] = useState<string[]>(() =>
-    getDefaultSuggestions(activeRole),
-  );
   const [cargandoSugerencias, setCargandoSugerencias] =
     useState<boolean>(false);
   const [selectedImage, setSelectedImage] = useState<string | null>(null);
@@ -855,6 +860,32 @@ export const ActiveConversation: React.FC<Props> = ({
 
   const router = useRouter();
   const currentUserId = usuario?.id || currentPerson.id;
+  const isConversationFocused = useIsFocused();
+
+  // Arranca con la última caché en memoria (evita un parpadeo al reabrir).
+  const [sugerencias, setSugerencias] = useState<string[]>(() => {
+    const cached = getCachedChatSuggestionsSync(currentUserId, chat.id);
+    return cached?.sugerencias ?? getDefaultSuggestions(effectiveRole);
+  });
+
+  // Sugerencias IA: caché por chat, throttle y guardas de foco/foreground.
+  const appStateRef = useRef(AppState.currentState);
+  const inputTextRef = useRef("");
+  const suggestionsLoadedChatIdRef = useRef<string | null>(null);
+  const suggestionsFetchInFlightRef = useRef(false);
+  const lastSuggestionsFetchAtRef = useRef(0);
+  const lastIncomingMessageForSuggestionsRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener("change", (state) => {
+      appStateRef.current = state;
+    });
+    return () => subscription.remove();
+  }, []);
+
+  useEffect(() => {
+    inputTextRef.current = inputText.trim();
+  }, [inputText]);
 
   const {
     mensajes: socketMensajes,
@@ -1174,14 +1205,28 @@ export const ActiveConversation: React.FC<Props> = ({
     estadoSolicitud === "BLOQUEADO" ||
     chat.status === "COMPLETADO";
 
+  // Las sugerencias IA no aplican a chats cerrados/cancelados/bloqueados.
+  const sugerenciasDeshabilitadas =
+    estaBloqueado || estadoSolicitud === "CANCELADO";
+
   const [variacion, setVariacion] = useState(0);
 
   const cargarSugerencias = useCallback(
     async (vOffset?: number) => {
-      if (!chat.id || estaBloqueado) return;
+      if (
+        !chat.id ||
+        sugerenciasDeshabilitadas ||
+        suggestionsFetchInFlightRef.current
+      ) {
+        return;
+      }
+
+      const v = typeof vOffset === "number" ? vOffset : variacion;
+      suggestionsFetchInFlightRef.current = true;
+      lastSuggestionsFetchAtRef.current = Date.now();
+      setCargandoSugerencias(true);
+
       try {
-        setCargandoSugerencias(true);
-        const v = typeof vOffset === "number" ? vOffset : variacion;
         const res = await apiClient(
           `/api/chat/${chat.id}/sugerencias-ia?variacion=${v}`,
         );
@@ -1189,25 +1234,122 @@ export const ActiveConversation: React.FC<Props> = ({
           const data = await res.json();
           if (Array.isArray(data?.sugerencias) && data.sugerencias.length > 0) {
             setSugerencias(data.sugerencias);
+            void writeCachedChatSuggestions(
+              currentUserId,
+              chat.id,
+              data.sugerencias,
+              v,
+            );
           }
         }
       } catch (err: any) {
         console.warn("Error al cargar sugerencias en móvil:", err?.message);
       } finally {
+        suggestionsFetchInFlightRef.current = false;
         setCargandoSugerencias(false);
       }
     },
-    [chat.id, estaBloqueado, variacion],
+    [chat.id, currentUserId, sugerenciasDeshabilitadas, variacion],
   );
 
-  useEffect(() => {
-    cargarSugerencias();
-  }, [cargarSugerencias, socketMensajes.length]);
-
-  const handleRefreshSuggestions = () => {
+  // El usuario puede pedir nuevas sugerencias manualmente; no aplica throttle.
+  const solicitarNuevasSugerencias = useCallback(() => {
+    if (sugerenciasDeshabilitadas) return;
     const nextVar = variacion + 1;
     setVariacion(nextVar);
-    cargarSugerencias(nextVar);
+    void cargarSugerencias(nextVar);
+  }, [cargarSugerencias, sugerenciasDeshabilitadas, variacion]);
+
+  // Al cambiar de conversación, descartar el estado y los contadores previos.
+  useEffect(() => {
+    suggestionsLoadedChatIdRef.current = null;
+    lastIncomingMessageForSuggestionsRef.current = null;
+    lastSuggestionsFetchAtRef.current = 0;
+
+    const cached = getCachedChatSuggestionsSync(currentUserId, chat.id);
+    setSugerencias(cached?.sugerencias ?? getDefaultSuggestions(effectiveRole));
+    setVariacion(cached?.variacion ?? 0);
+  }, [chat.id, currentUserId, effectiveRole]);
+
+  // Carga única al abrir: usar caché si existe; si no, pedir una sola vez.
+  useEffect(() => {
+    if (sugerenciasDeshabilitadas) return;
+    if (cargandoSocket) return;
+    if (!chat.id) return;
+    if (suggestionsLoadedChatIdRef.current === chat.id) return;
+
+    suggestionsLoadedChatIdRef.current = chat.id;
+    let cancelled = false;
+
+    const hydrate = async () => {
+      const cached = await readCachedChatSuggestions(currentUserId, chat.id);
+      if (cancelled) return;
+
+      if (cached) {
+        setSugerencias(cached.sugerencias);
+        setVariacion(cached.variacion);
+        // La caché cuenta como última actualización: evita refrescos
+        // automáticos apenas se abre la conversación.
+        lastSuggestionsFetchAtRef.current = Date.now();
+        return;
+      }
+
+      await cargarSugerencias(0);
+    };
+
+    void hydrate();
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    cargandoSocket,
+    cargarSugerencias,
+    chat.id,
+    currentUserId,
+    sugerenciasDeshabilitadas,
+  ]);
+
+  // Refresco automático acotado: solo mensajes ajenos, app en primer plano,
+  // pantalla enfocada, sin texto en el input y como máximo cada 60 s.
+  useEffect(() => {
+    if (socketMensajes.length === 0) return;
+
+    const lastMessage = socketMensajes[socketMensajes.length - 1];
+    const lastMessageId = lastMessage?.id;
+    if (!lastMessageId) return;
+
+    if (lastIncomingMessageForSuggestionsRef.current === null) {
+      lastIncomingMessageForSuggestionsRef.current = lastMessageId;
+      return;
+    }
+    if (lastIncomingMessageForSuggestionsRef.current === lastMessageId) return;
+    lastIncomingMessageForSuggestionsRef.current = lastMessageId;
+
+    if (suggestionsLoadedChatIdRef.current !== chat.id) return;
+    if (sugerenciasDeshabilitadas) return;
+    if (String(lastMessage.remitente_id) === String(currentUserId)) return;
+    if (inputTextRef.current.length > 0) return;
+    if (!isConversationFocused) return;
+    if (appStateRef.current !== "active") return;
+    if (
+      Date.now() - lastSuggestionsFetchAtRef.current <
+      SUGGESTIONS_REFRESH_THROTTLE_MS
+    ) {
+      return;
+    }
+
+    solicitarNuevasSugerencias();
+  }, [
+    chat.id,
+    currentUserId,
+    isConversationFocused,
+    socketMensajes,
+    solicitarNuevasSugerencias,
+    sugerenciasDeshabilitadas,
+  ]);
+
+  const handleRefreshSuggestions = () => {
+    solicitarNuevasSugerencias();
   };
 
   const [mostrarModalPropuesta, setMostrarModalPropuesta] = useState(false);
