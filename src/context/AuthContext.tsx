@@ -8,6 +8,7 @@ import React, {
 } from "react";
 import { DeviceEventEmitter, InteractionManager } from "react-native";
 import { apiClient, clearApiRuntimeCache } from "../utils/api";
+import { clearChatMessageCache } from "../utils/chatMessageCache";
 import {
   clearAuthToken,
   getAuthToken,
@@ -258,6 +259,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       // Limpieza en paralelo para acelerar logout/401.
       await Promise.all([
         clearApiRuntimeCache(),
+        clearChatMessageCache(),
         clearSessionHint(),
         deleteToken("auth_token"),
         deleteToken("usuario_data"),

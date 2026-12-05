@@ -6,6 +6,10 @@ import { apiClient, API_URL } from '@/utils/api';
 import { createFormDataFile } from '@/utils/fileUpload';
 import { MensajeChatModel, VideoCallInvitation } from '@/types/chat';
 import { setActiveChatSolicitudId } from '@/components/GlobalIncomingCallListener';
+import {
+  readCachedChatMessages,
+  writeCachedChatMessages,
+} from '@/utils/chatMessageCache';
 
 type ImagePickerModule = typeof import('@/utils/mediaPicker').ImagePicker;
 
@@ -45,7 +49,7 @@ export const useChatSocket = ({ solicitudId, userId, token }: UseChatSocketParam
 
   const esSolicitudReal = isUUID(solicitudId);
 
-  const cargarHistorial = useCallback(async () => {
+  const cargarHistorial = useCallback(async (options?: { mostrarCargando?: boolean }) => {
     if (!solicitudId) return;
 
     if (!esSolicitudReal) {
@@ -54,7 +58,9 @@ export const useChatSocket = ({ solicitudId, userId, token }: UseChatSocketParam
     }
 
     try {
-      setCargando(true);
+      if (options?.mostrarCargando !== false) {
+        setCargando(true);
+      }
       const res = await apiClient(`/api/chat/${solicitudId}/mensajes`);
       if (!res.ok) {
         const errorData = await res.json();
@@ -69,7 +75,16 @@ export const useChatSocket = ({ solicitudId, userId, token }: UseChatSocketParam
         status: m.leido ? 'LEIDO' : 'ENTREGADO',
       }));
 
-      setMensajes(formateados);
+      // Conservamos los envíos optimistas que todavía no llegaron al backend
+      // para no hacerlos desaparecer al revalidar el historial.
+      setMensajes((prev) => {
+        const pendientes = prev.filter(
+          (m) =>
+            m.status === 'ENVIANDO' &&
+            !formateados.some((hist) => hist.id === m.id),
+        );
+        return pendientes.length > 0 ? [...formateados, ...pendientes] : formateados;
+      });
       setBloqueado(Boolean(estaBloqueado));
       if (data.bloqueo_info) {
         setBloqueoInfo(data.bloqueo_info);
@@ -93,7 +108,23 @@ export const useChatSocket = ({ solicitudId, userId, token }: UseChatSocketParam
       return;
     }
 
-    cargarHistorial();
+    let cancelled = false;
+
+    // Apertura instantánea: los últimos mensajes guardados se pintan antes de
+    // revalidar el historial en segundo plano.
+    const hydrateFromCache = async () => {
+      const cached = await readCachedChatMessages(userId, solicitudId);
+      if (cancelled) return;
+
+      if (cached.length > 0) {
+        setMensajes((prev) => (prev.length > 0 ? prev : cached));
+        setCargando(false);
+      }
+
+      await cargarHistorial({ mostrarCargando: cached.length === 0 });
+    };
+
+    void hydrateFromCache();
 
     const socket = io(API_URL, {
       auth: { token },
@@ -270,12 +301,25 @@ export const useChatSocket = ({ solicitudId, userId, token }: UseChatSocketParam
     });
 
     return () => {
+      cancelled = true;
       setActiveChatSolicitudId(null);
       if (typingSafetyTimeoutRef.current) clearTimeout(typingSafetyTimeoutRef.current);
       if (typingDebounceTimeoutRef.current) clearTimeout(typingDebounceTimeoutRef.current);
       socket.disconnect();
     };
   }, [solicitudId, token, userId, esSolicitudReal, cargarHistorial]);
+
+  // Persistimos solo los últimos mensajes de forma diferida para no escribir
+  // en cada actualización de estado del socket.
+  useEffect(() => {
+    if (!esSolicitudReal || !userId || !solicitudId) return;
+
+    const timeout = setTimeout(() => {
+      void writeCachedChatMessages(userId, solicitudId, mensajes);
+    }, 400);
+
+    return () => clearTimeout(timeout);
+  }, [mensajes, userId, solicitudId, esSolicitudReal]);
 
   const notificarEscribiendo = useCallback(() => {
     if (!socketRef.current || bloqueado || !esSolicitudReal) return;
