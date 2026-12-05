@@ -10,6 +10,7 @@ import {
   readCachedChatMessages,
   writeCachedChatMessages,
 } from '@/utils/chatMessageCache';
+import { notifyConversationActivity } from '@/utils/chatStorage';
 
 type ImagePickerModule = typeof import('@/utils/mediaPicker').ImagePicker;
 
@@ -204,6 +205,21 @@ export const useChatSocket = ({ solicitudId, userId, token }: UseChatSocketParam
         if (prev.some((m) => m.id === nuevoMsg.id)) return prev;
 
         return [...prev, { ...nuevoMsg, status: 'ENTREGADO' }];
+      });
+
+      if (nuevoMsg.remitente_id !== userId) {
+        notifyConversationActivity({
+          chatId: solicitudId,
+          kind: 'read',
+        });
+      }
+
+      notifyConversationActivity({
+        chatId: nuevoMsg.solicitud_id || solicitudId,
+        kind: 'message',
+        text: nuevoMsg.contenido,
+        timestamp: nuevoMsg.enviado_en,
+        senderId: nuevoMsg.remitente_id,
       });
     });
 

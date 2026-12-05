@@ -1,8 +1,7 @@
 import { Ionicons } from "@/components/ui/VectorIcons";
 import { useAuth } from "@/context/AuthContext";
 import { useRouter } from "@/navigation/routerCompat";
-import { getToken, saveToken } from "@/utils/secureStore";
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useMemo, useState } from "react";
 import {
   FlatList,
   Image,
@@ -204,10 +203,12 @@ const EmptyChatsState = ({
 interface Props {
   chats: ChatSession[];
   archivedChatIds?: string[];
+  dismissedChatIds?: string[];
   onSelectChat: (chatId: string) => void;
   onDeleteChat?: (chatId: string) => void;
   onToggleArchiveChat?: (chatId: string) => void;
   onClearChatMessages?: (chatId: string) => void;
+  onDismissIncomingChat?: (chatId: string) => void;
   activeRole: UserRole;
   colors: any;
   isDark?: boolean;
@@ -235,10 +236,12 @@ function isTrabajoFinalizado(chat: ChatSession): boolean {
 export const MessagesList: React.FC<Props> = ({
   chats,
   archivedChatIds = [],
+  dismissedChatIds = [],
   onSelectChat,
   onDeleteChat,
   onToggleArchiveChat,
   onClearChatMessages,
+  onDismissIncomingChat,
   activeRole,
   colors,
   isDark = false,
@@ -247,7 +250,6 @@ export const MessagesList: React.FC<Props> = ({
   const { usuario } = useAuth();
 
   const [tabMode, setTabMode] = useState<"ACTIVOS" | "ARCHIVADOS">("ACTIVOS");
-  const [dismissedIds, setDismissedIds] = useState<string[]>([]);
   const [menuTargetChat, setMenuTargetChat] = useState<ChatSession | null>(
     null,
   );
@@ -260,30 +262,12 @@ export const MessagesList: React.FC<Props> = ({
     null,
   );
 
-  useEffect(() => {
-    if (!usuario?.id) {
-      setDismissedIds([]);
-      return;
-    }
-    getToken(`dismissed_incoming_chats_${usuario.id}`)
-      .then((raw) => {
-        if (!raw) return setDismissedIds([]);
-        const parsed = JSON.parse(raw);
-        setDismissedIds(Array.isArray(parsed) ? parsed : []);
-      })
-      .catch(() => setDismissedIds([]));
-  }, [usuario?.id]);
-
-  const handleDismissIncomingPrompt = async (chatId: string) => {
-    const next = Array.from(new Set([...dismissedIds, chatId]));
-    setDismissedIds(next);
-    if (usuario?.id) {
-      await saveToken(
-        `dismissed_incoming_chats_${usuario.id}`,
-        JSON.stringify(next),
-      ).catch(() => {});
-    }
-  };
+  const handleDismissIncomingPrompt = useCallback(
+    (chatId: string) => {
+      onDismissIncomingChat?.(chatId);
+    },
+    [onDismissIncomingChat],
+  );
 
   const activeChats = useMemo(
     () => chats.filter((c) => !archivedChatIds.includes(c.id)),
@@ -301,7 +285,7 @@ export const MessagesList: React.FC<Props> = ({
     tabMode === "ACTIVOS" &&
     activeRole === "PROFESIONAL" &&
     activeChats.length > 0
-      ? activeChats.find((c) => !dismissedIds.includes(c.id))
+      ? activeChats.find((c) => !dismissedChatIds.includes(c.id))
       : null;
 
   const handleSelectChat = useCallback(

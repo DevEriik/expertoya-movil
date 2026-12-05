@@ -9,6 +9,7 @@ import React, {
 import { DeviceEventEmitter, InteractionManager } from "react-native";
 import { apiClient, clearApiRuntimeCache } from "../utils/api";
 import { clearChatMessageCache } from "../utils/chatMessageCache";
+import { clearChatStorage } from "../utils/chatStorage";
 import { clearServicesCache } from "../utils/servicesStorage";
 import {
   clearAuthToken,
@@ -238,6 +239,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
 
   const logout = async () => {
     sessionEpochRef.current += 1;
+    const loggedUserId = usuario?.id ?? null;
     try {
       const currentToken = getAuthToken();
       if (currentToken) {
@@ -261,6 +263,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       await Promise.all([
         clearApiRuntimeCache(),
         clearChatMessageCache(),
+        clearChatStorage(loggedUserId),
         clearServicesCache(),
         clearSessionHint(),
         deleteToken("auth_token"),

@@ -55,6 +55,8 @@ export const API_URL = getBaseApiUrl();
 
 interface ApiOptions extends RequestInit {
   useToken?: boolean;
+  /** Fuerza la red e ignora la caché HTTP para este GET. */
+  bypassCache?: boolean;
 }
 
 const DEFAULT_TIMEOUT_MS = 18_000;
@@ -219,10 +221,12 @@ const dedupeGet = (
 };
 
 export const apiClient = async (endpoint: string, options: ApiOptions = {}) => {
-  const method = (options.method ?? "GET").toUpperCase();
+  const { bypassCache = false, ...requestOptions } = options;
+  const method = (requestOptions.method ?? "GET").toUpperCase();
   const isGet = method === "GET";
   const cacheKey = `${method}:${endpoint}`;
-  const policy = isGet ? getCachePolicy(endpoint) : null;
+  const policy =
+    isGet && !bypassCache ? getCachePolicy(endpoint) : null;
 
   if (isGet) {
     if (policy) {
@@ -237,16 +241,18 @@ export const apiClient = async (endpoint: string, options: ApiOptions = {}) => {
 
         // Dato stale: responder ya y revalidar en segundo plano.
         if (now < cached.staleUntil) {
-          void dedupeGet(endpoint, options, cacheKey, policy).catch(() => {});
+          void dedupeGet(endpoint, requestOptions, cacheKey, policy).catch(
+            () => {},
+          );
           return createCachedResponse(cached);
         }
       }
     }
 
-    return dedupeGet(endpoint, options, cacheKey, policy);
+    return dedupeGet(endpoint, requestOptions, cacheKey, policy);
   }
 
-  const response = await performFetch(endpoint, options);
+  const response = await performFetch(endpoint, requestOptions);
 
   if (response.ok) {
     // Una mutación puede afectar listas, perfiles o catálogos. La invalidación
