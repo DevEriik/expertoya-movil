@@ -11,7 +11,12 @@ import {
 } from "@/services/payments";
 import { isAdmin, isCliente, isProfesional } from "@/utils/roles";
 import { Ionicons } from '@/components/ui/VectorIcons';
-import { Redirect, useLocalSearchParams, useRouter } from '@/navigation/routerCompat';
+import {
+  Redirect,
+  useIsFocused,
+  useLocalSearchParams,
+  useRouter,
+} from '@/navigation/routerCompat';
 import { useEffect, useState } from "react";
 import {
   ActivityIndicator,
@@ -215,6 +220,7 @@ export default function PagoSolicitudScreen() {
     ? params.solicitudId[0]
     : params.solicitudId;
   const fromCheckout = params.fromCheckout === "true";
+  const isFocused = useIsFocused();
 
   const {
     details,
@@ -225,13 +231,13 @@ export default function PagoSolicitudScreen() {
     pollingTimedOut,
     refresh,
     startPolling,
-  } = usePaymentDetails(solicitudId);
+  } = usePaymentDetails(solicitudId, { enabled: isFocused });
 
   useEffect(() => {
-    if (fromCheckout && solicitudId) {
+    if (fromCheckout && solicitudId && isFocused) {
       startPolling();
     }
-  }, [fromCheckout, solicitudId, startPolling]);
+  }, [fromCheckout, solicitudId, isFocused, startPolling]);
 
   const [actionLoading, setActionLoading] = useState<
     "pago" | "confirmar" | "comprobante" | null
@@ -496,7 +502,7 @@ export default function PagoSolicitudScreen() {
             >
               <ActivityIndicator size="small" color={colors.info} />
               <Text style={[styles.pollingText, { color: colors.text }]}>
-                Procesando pago... verificando el estado cada 3 segundos.
+                Procesando pago... verificando el estado automáticamente.
               </Text>
             </View>
           )}
