@@ -13,6 +13,7 @@ import {
   ActivityIndicator,
   Alert,
   Image,
+  InteractionManager,
   Modal,
   Platform,
   ScrollView,
@@ -49,6 +50,39 @@ const DIAS_NOMBRES: Record<number, string> = {
   6: "Sábado",
   7: "Domingo",
 };
+
+/**
+ * Placeholder liviano para las secciones que todavía no tienen datos de la
+ * tarjeta y deben esperar la revalidación del perfil público.
+ */
+function SkeletonLine({
+  isDark,
+  width,
+  height = 12,
+  style,
+}: {
+  isDark: boolean;
+  width: number | `${number}%`;
+  height?: number;
+  style?: object;
+}) {
+  return (
+    <View
+      style={[
+        {
+          width,
+          height,
+          borderRadius: height / 2,
+          backgroundColor: isDark
+            ? "rgba(255,255,255,0.10)"
+            : "rgba(148,163,184,0.22)",
+        },
+        style,
+      ]}
+    />
+  );
+}
+
 
 interface ProfilePreviewModalProps {
   visible: boolean;
@@ -100,6 +134,7 @@ export default function ProfilePreviewModal({
   const [activeServices, setActiveServices] = useState<ServicioPublicadoItem[]>(
     servicios || [],
   );
+  const [imgError, setImgError] = useState(false);
   const [cargandoServicios, setCargandoServicios] = useState(false);
   const [selectedDetailService, setSelectedDetailService] =
     useState<ServicioPublicadoItem | null>(null);
@@ -143,18 +178,45 @@ export default function ProfilePreviewModal({
   const [fetchedBio, setFetchedBio] = useState<string | undefined>(undefined);
   const [fetchedExp, setFetchedExp] = useState<string | undefined>(undefined);
   const [fetchedHorarios, setFetchedHorarios] = useState<HorarioAtencionItem[] | undefined>(undefined);
+  const [cargandoPerfil, setCargandoPerfil] = useState(false);
 
   useEffect(() => {
-    if (!visible || !profesionalId || isCliente || onConfirmSave) {
+    if (!visible) {
       setFetchedBio(undefined);
       setFetchedExp(undefined);
       setFetchedHorarios(undefined);
+      setCargandoPerfil(false);
+      return;
+    }
+
+    if (!profesionalId || isCliente || onConfirmSave) {
+      setFetchedBio(undefined);
+      setFetchedExp(undefined);
+      setFetchedHorarios(undefined);
+      setCargandoPerfil(false);
+      return;
+    }
+
+    // La tarjeta de la lista ya trae la bio y los horarios: abrimos con esos
+    // datos y evitamos el request de perfil. Solo pedimos lo que falta.
+    const tarjetaCompleta =
+      bio !== undefined && Array.isArray(horarios);
+    if (tarjetaCompleta) {
+      setFetchedBio(undefined);
+      setFetchedExp(undefined);
+      setFetchedHorarios(undefined);
+      setCargandoPerfil(false);
       return;
     }
 
     let cancelled = false;
+    setCargandoPerfil(true);
+
     const fetchPublicProfile = async () => {
       try {
+        // apiClient aplica caché SWR por endpoint (3 min): si hay una copia
+        // fresca responde al instante y, si está vencida, revalida en segundo
+        // plano sin bloquear la apertura del modal.
         const res = await apiClient(`/api/professionals/public/${profesionalId}`);
         if (res.ok && !cancelled) {
           const data = await res.json();
@@ -171,7 +233,11 @@ export default function ProfilePreviewModal({
           }
         }
       } catch (e) {
-        console.error("Error al cargar detalle público del profesional:", e);
+        if (!cancelled) {
+          console.error("Error al cargar detalle público del profesional:", e);
+        }
+      } finally {
+        if (!cancelled) setCargandoPerfil(false);
       }
     };
 
@@ -179,44 +245,89 @@ export default function ProfilePreviewModal({
     return () => {
       cancelled = true;
     };
-  }, [visible, profesionalId, isCliente, onConfirmSave]);
+  }, [
+    visible,
+    profesionalId,
+    isCliente,
+    onConfirmSave,
+    bio,
+    horarios,
+  ]);
 
   const effectiveBio = onConfirmSave ? bio : (fetchedBio !== undefined ? fetchedBio : bio);
   const effectiveExp = onConfirmSave ? aniosExperiencia : (fetchedExp !== undefined ? fetchedExp : aniosExperiencia);
   const effectiveHorarios = (onConfirmSave ? horarios : (fetchedHorarios !== undefined ? fetchedHorarios : horarios)) || [];
 
+  const mostrarSkeletonBio =
+    cargandoPerfil &&
+    !onConfirmSave &&
+    bio === undefined &&
+    fetchedBio === undefined;
+  const mostrarSkeletonHorarios =
+    cargandoPerfil &&
+    !onConfirmSave &&
+    horarios === undefined &&
+    fetchedHorarios === undefined;
+
+  // Al abrir otro profesional reutilizamos el mismo modal montado: limpiamos
+  // reseñas y respuesta pendiente para no mostrar datos del anterior.
+  useEffect(() => {
+    if (!visible) return;
+    setReviews([]);
+    setCargandoReviews(false);
+    setCurrentRating(calificacion);
+    setCurrentTotalReviews(totalReviews);
+    setImgError(false);
+    setReplyingReviewId(null);
+    setReplyText("");
+  }, [visible, profesionalId, calificacion, totalReviews]);
+
   useEffect(() => {
     if (!visible || !profesionalId || isCliente) return;
 
-    const fetchReviews = async () => {
-      setCargandoReviews(true);
-      try {
-        const res = await apiClient(
-          `/api/professionals/${profesionalId}/reviews?page=1&limit=20`
-        );
-        if (res.ok) {
-          const json = await res.json();
-          if (json.ok && json.data) {
-            setReviews(json.data.resenas || []);
-            if (json.data.stats) {
-              setCurrentRating(
-                json.data.stats.calificacionPromedio ?? calificacion
-              );
-              setCurrentTotalReviews(
-                json.data.stats.totalResenas ?? totalReviews
-              );
+    let cancelled = false;
+
+    // Las reseñas no bloquean la apertura: se piden después de la animación
+    // del modal. La respuesta queda cacheada por profesional (8 min) en
+    // apiClient, que sirve la copia inmediata y revalida si está vencida.
+    const tarea = InteractionManager.runAfterInteractions(() => {
+      const fetchReviews = async () => {
+        setCargandoReviews(true);
+        try {
+          const res = await apiClient(
+            `/api/professionals/${profesionalId}/reviews?page=1&limit=20`
+          );
+          if (res.ok && !cancelled) {
+            const json = await res.json();
+            if (json.ok && json.data) {
+              setReviews(json.data.resenas || []);
+              if (json.data.stats) {
+                setCurrentRating(
+                  json.data.stats.calificacionPromedio ?? calificacion
+                );
+                setCurrentTotalReviews(
+                  json.data.stats.totalResenas ?? totalReviews
+                );
+              }
             }
           }
+        } catch (e) {
+          if (!cancelled) {
+            console.error("Error al cargar reseñas del profesional:", e);
+          }
+        } finally {
+          if (!cancelled) setCargandoReviews(false);
         }
-      } catch (e) {
-        console.error("Error al cargar reseñas del profesional:", e);
-      } finally {
-        setCargandoReviews(false);
-      }
-    };
+      };
 
-    fetchReviews();
-  }, [visible, profesionalId, calificacion, totalReviews]);
+      void fetchReviews();
+    });
+
+    return () => {
+      cancelled = true;
+      tarea.cancel();
+    };
+  }, [visible, profesionalId, isCliente, calificacion, totalReviews]);
 
   const handleSendReply = async (reviewId: string) => {
     if (!replyText.trim()) {
@@ -272,8 +383,10 @@ export default function ProfilePreviewModal({
       return;
     }
 
-    // Perfil público: los servicios se piden acá, al abrir el modal, para no
-    // retrasar la apertura. Perfil propio: se leen del storage local.
+    // Perfil visitado: SOLO servicios públicos de ese profesional. Si no tiene,
+    // mostramos el estado vacío; no caemos a getServices() porque esa función
+    // devuelve los servicios del usuario logueado, no los del profesional.
+    // Perfil propio en modo previsualización: se leen los servicios locales.
     const esPerfilPublico = Boolean(profesionalId) && !onConfirmSave;
     let cancelled = false;
     setActiveServices([]);
@@ -281,9 +394,11 @@ export default function ProfilePreviewModal({
 
     (async () => {
       try {
-        const list = esPerfilPublico
-          ? await getPublicServicesByProfessionalId(profesionalId)
-          : await getServices();
+        const list = onConfirmSave
+          ? await getServices()
+          : esPerfilPublico
+            ? await getPublicServicesByProfessionalId(profesionalId)
+            : [];
         if (!cancelled) {
           setActiveServices(list.filter((s) => s.servicio_activo));
         }
@@ -302,8 +417,6 @@ export default function ProfilePreviewModal({
 
   const oficioPrincipal =
     oficiosNombres.length > 0 ? oficiosNombres[0] : "Profesional Certificado";
-
-  const [imgError, setImgError] = useState(false);
 
   const isWebLocalUri =
     Platform.OS === "web" && !!fotoPerfil && fotoPerfil.startsWith("file://");
@@ -677,24 +790,32 @@ export default function ProfilePreviewModal({
               Sobre Mí
             </Text>
 
-            <Text
-              style={[
-                styles.bioText,
-                {
-                  color: effectiveBio?.trim()
-                    ? isDark
-                      ? "#CBD5E1"
-                      : "#475569"
-                    : isDark
-                      ? "#94A3B8"
-                      : "#64748B",
-                  fontStyle: effectiveBio?.trim() ? "normal" : "italic",
-                },
-              ]}
-            >
-              {effectiveBio?.trim() ||
-                "Este profesional aún no cargó su biografía."}
-            </Text>
+            {mostrarSkeletonBio ? (
+              <View style={{ gap: 8, marginBottom: 12 }}>
+                <SkeletonLine isDark={isDark} width="100%" />
+                <SkeletonLine isDark={isDark} width="92%" />
+                <SkeletonLine isDark={isDark} width="70%" />
+              </View>
+            ) : (
+              <Text
+                style={[
+                  styles.bioText,
+                  {
+                    color: effectiveBio?.trim()
+                      ? isDark
+                        ? "#CBD5E1"
+                        : "#475569"
+                      : isDark
+                        ? "#94A3B8"
+                        : "#64748B",
+                    fontStyle: effectiveBio?.trim() ? "normal" : "italic",
+                  },
+                ]}
+              >
+                {effectiveBio?.trim() ||
+                  "Este profesional aún no cargó su biografía."}
+              </Text>
+            )}
 
             {effectiveExp !== undefined &&
             effectiveExp !== null &&
@@ -738,7 +859,30 @@ export default function ProfilePreviewModal({
               </View>
             </View>
 
-            {effectiveHorarios.length === 0 ? (
+            {mostrarSkeletonHorarios ? (
+              <View style={styles.horariosList}>
+                {[0, 1, 2].map((idx) => (
+                  <View
+                    key={`skeleton-horario-${idx}`}
+                    style={[
+                      styles.horarioRow,
+                      {
+                        backgroundColor: isDark
+                          ? "rgba(255,255,255,0.04)"
+                          : "#F8FAFC",
+                        borderColor: isDark ? "#2A3649" : "#E2E8F0",
+                      },
+                    ]}
+                  >
+                    <SkeletonLine
+                      isDark={isDark}
+                      width={idx === 1 ? "38%" : "46%"}
+                    />
+                    <SkeletonLine isDark={isDark} width="30%" height={18} />
+                  </View>
+                ))}
+              </View>
+            ) : effectiveHorarios.length === 0 ? (
               <Text
                 style={{
                   color: isDark ? "#94A3B8" : "#64748B",
@@ -834,7 +978,9 @@ export default function ProfilePreviewModal({
                   marginVertical: 8,
                 }}
               >
-                El profesional no tiene servicios activos en este momento.
+                {profesionalId && !onConfirmSave
+                  ? "Este profesional aún no tiene servicios publicados."
+                  : "El profesional no tiene servicios activos en este momento."}
               </Text>
             ) : (
               activeServices.map((servicio, index) => (

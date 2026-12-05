@@ -2,6 +2,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { DeviceEventEmitter } from "react-native";
 import { ServicioPublicadoItem } from "@/types/service";
 import { apiClient } from "./api";
+import { invalidateApiCache } from "./apiCache";
 import { deleteToken, getToken } from "./secureStore";
 import { getSessionHint } from "./sessionCache";
 
@@ -21,6 +22,7 @@ const SERVICES_CHANGED_EVENT = "servicesChanged";
 const SERVICES_SYNCED_EVENT = "servicesSynced";
 const PUBLIC_SERVICES_CHANGED_EVENT = "publicServicesChanged";
 const SERVICES_REVALIDATE_INTERVAL_MS = 30_000;
+const PUBLIC_SERVICES_TTL_MS = 3 * 60_000;
 
 export const MAX_ACTIVE_SERVICES = 30;
 
@@ -71,7 +73,10 @@ let legacyMigration: {
   promise: Promise<ServicioPublicadoItem[] | null>;
 } | null = null;
 
-const publicServicesCache = new Map<string, ServicioPublicadoItem[]>();
+const publicServicesCache = new Map<
+  string,
+  { data: ServicioPublicadoItem[]; storedAt: number }
+>();
 const publicServicesInFlight = new Map<
   string,
   Promise<ServicioPublicadoItem[]>
@@ -319,6 +324,10 @@ const applyServicesMutation = async (
   publicServicesCache.clear();
   publicServicesInFlight.clear();
 
+  // También invalidamos la caché HTTP del perfil público y de la lista de
+  // servicios, por si la mutación se resolvió con el fallback local sin red.
+  void invalidateApiCache("/api/professionals/services");
+
   DeviceEventEmitter.emit(SERVICES_CHANGED_EVENT);
 };
 
@@ -346,9 +355,12 @@ const fetchPublicServices = (
           const list = data as ServicioPublicadoItem[];
           const previous = publicServicesCache.get(professionalId);
 
-          publicServicesCache.set(professionalId, list);
+          publicServicesCache.set(professionalId, {
+            data: list,
+            storedAt: Date.now(),
+          });
 
-          if (!previous || !areServicesEqual(previous, list)) {
+          if (!previous || !areServicesEqual(previous.data, list)) {
             DeviceEventEmitter.emit(PUBLIC_SERVICES_CHANGED_EVENT, {
               professionalId,
               services: list,
@@ -362,7 +374,7 @@ const fetchPublicServices = (
       console.warn("Error obteniendo servicios públicos del profesional:", err);
     }
 
-    return publicServicesCache.get(professionalId) ?? [];
+    return publicServicesCache.get(professionalId)?.data ?? [];
   })().finally(() => {
     if (publicServicesInFlight.get(professionalId) === request) {
       publicServicesInFlight.delete(professionalId);
@@ -411,18 +423,44 @@ export const getPendingServicesRevalidation = (): Promise<
   ServicioPublicadoItem[] | null
 > | null => servicesRevalidation;
 
+/**
+ * Caché SWR por profesional para los servicios públicos.
+ * - Fresco (< 3 min): se devuelve al instante sin red.
+ * - Vencido: se devuelve la copia al instante y se revalida en segundo plano.
+ * - Sin copia: se espera la primera respuesta de red.
+ */
 export const getPublicServicesByProfessionalId = async (
   professionalId: string,
 ): Promise<ServicioPublicadoItem[]> => {
   if (!professionalId) return [];
 
   const cached = publicServicesCache.get(professionalId);
-  if (cached !== undefined) {
-    void fetchPublicServices(professionalId);
-    return [...cached];
+  if (cached) {
+    const isFresh = Date.now() - cached.storedAt < PUBLIC_SERVICES_TTL_MS;
+    if (!isFresh) {
+      void fetchPublicServices(professionalId);
+    }
+    return [...cached.data];
   }
 
   return fetchPublicServices(professionalId);
+};
+
+/**
+ * Invalida la caché de servicios públicos de un profesional o de todos.
+ * Se usa desde mutaciones que pueden cambiar lo que ve el cliente.
+ */
+export const invalidatePublicServicesCache = (
+  professionalId?: string,
+): void => {
+  publicServicesGeneration += 1;
+  if (professionalId) {
+    publicServicesCache.delete(professionalId);
+    publicServicesInFlight.delete(professionalId);
+  } else {
+    publicServicesCache.clear();
+    publicServicesInFlight.clear();
+  }
 };
 
 export const getServiceById = async (

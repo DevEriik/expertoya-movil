@@ -897,7 +897,7 @@ export default function InicioScreen() {
             nombre={selectedPro.usuario.nombre}
             apellido={selectedPro.usuario.apellido}
             fotoPerfil={selectedPro.usuario.fotoPerfil}
-            bio={selectedPro.descripcion ?? selectedPro.descripcion_perfil ?? ""}
+            bio={selectedPro.descripcion ?? selectedPro.descripcion_perfil}
             aniosExperiencia={
               selectedPro.experiencia != null
                 ? String(selectedPro.experiencia)

@@ -43,7 +43,8 @@ const POLICIES: Array<{ path: RegExp; policy: ApiCachePolicy }> = [
   },
   {
     path: /^\/api\/professionals\/[^/]+\/reviews$/,
-    policy: { ttlMs: 3 * 60_000, staleMs: 3 * 60_000 },
+    // Las reseñas cambian poco; 8 min evita pedirlas en cada apertura.
+    policy: { ttlMs: 8 * 60_000, staleMs: 8 * 60_000 },
   },
   {
     path: /^\/api\/notificaciones$/,
