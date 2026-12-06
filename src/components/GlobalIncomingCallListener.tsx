@@ -49,6 +49,8 @@ export const GlobalIncomingCallListener: React.FC<GlobalIncomingCallListenerProp
 
     socket.on('call:invite', (invitation: VideoCallInvitation) => {
       if (!invitation?.solicitud_id || !invitation?.roomUrl) return;
+      if (invitation.caller?.id === usuario.id) return;
+      if (invitation.recipient_id && invitation.recipient_id !== usuario.id) return;
 
       // Si ya está en la pantalla de llamada o dentro del chat de esa solicitud, ese flujo lo maneja
       if (currentRouteRef.current === 'call/[id]') return;
@@ -65,8 +67,12 @@ export const GlobalIncomingCallListener: React.FC<GlobalIncomingCallListenerProp
       );
     });
 
-    socket.on('call:rejected', () => {
-      setIncomingCall(null);
+    socket.on('call:rejected', (data?: { solicitud_id?: string }) => {
+      setIncomingCall((prev) =>
+        prev && (!data?.solicitud_id || prev.solicitud_id === data.solicitud_id)
+          ? null
+          : prev,
+      );
     });
 
     return () => {

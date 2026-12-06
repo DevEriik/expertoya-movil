@@ -63,6 +63,7 @@ function nativeStubsPlugin() {
         export const requestPermission = async () => 1;
         export const hide = noop;
         export const scheduleOnRN = (fn, ...args) => fn(...args);
+        export const AndroidCategory = { ALARM: 'alarm', CALL: 'call', EMAIL: 'email', ERROR: 'err', EVENT: 'event', MESSAGE: 'msg', NAVIGATION: 'navigation', PROGRESS: 'progress', PROMO: 'promo', RECOMMENDATION: 'recommendation', REMINDER: 'reminder', SERVICE: 'service', SOCIAL: 'social', STATUS: 'status', SYSTEM: 'sys', TRANSPORT: 'transport' };
         export const AndroidImportance = { DEFAULT: 3, HIGH: 4, LOW: 2, MIN: 1, NONE: 0 };
         export const AuthorizationStatus = { AUTHORIZED: 1, DENIED: 0, NOT_DETERMINED: -1, PROVISIONAL: 2 };
         export const EventType = { PRESS: 1, DISMISSED: 0, ACTION_PRESS: 2 };
