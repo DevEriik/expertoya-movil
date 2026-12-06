@@ -1,15 +1,19 @@
 import { AdminNotice } from "@/components/AdminNotice";
+import { EscrowBalanceCard } from "@/components/payments/EscrowBalanceCard";
 import { SettingsHeader } from "@/components/SettingsHeader";
 import { Ionicons } from "@/components/ui/VectorIcons";
 import { useAuth } from "@/context/AuthContext";
+import { useEscrowBalance } from "@/hooks/useEscrowBalance";
 import { useTheme } from "@/hooks/use-theme";
-import { useFocusEffect, useRouter } from "@/navigation/routerCompat";
-import { apiClient } from "@/utils/api";
+import {
+  useFocusEffect,
+  useIsFocused,
+  useRouter,
+} from "@/navigation/routerCompat";
 import { isAdmin, isCliente, isProfesional } from "@/utils/roles";
 import { deleteToken, getToken, saveToken } from "@/utils/secureStore";
 import { useCallback, useState } from "react";
 import {
-  ActivityIndicator,
   Alert,
   KeyboardAvoidingView,
   Modal,
@@ -46,9 +50,14 @@ export default function PaymentsScreen() {
   const MP_KEY = `payment_mp_config${userSuffix}`;
   const BANK_KEY = `payment_bank_config${userSuffix}`;
 
-  const [escrowLiberado, setEscrowLiberado] = useState<number>(0);
-  const [escrowRetenido, setEscrowRetenido] = useState<number>(0);
-  const [loadingBalance, setLoadingBalance] = useState<boolean>(false);
+  const isFocused = useIsFocused();
+  const {
+    resumen: escrowResumen,
+    loading: loadingBalance,
+    refreshing: refreshingBalance,
+    error: escrowError,
+    refresh: refreshEscrowBalance,
+  } = useEscrowBalance({ enabled: showProSection && isFocused });
 
   const [mpConfig, setMpConfig] = useState<MpAccountConfig | null>(null);
   const [bankConfig, setBankConfig] = useState<BankAccountConfig | null>(null);
@@ -88,43 +97,13 @@ export default function PaymentsScreen() {
     }
   }, [MP_KEY, BANK_KEY]);
 
-  const loadEscrowBalance = useCallback(async () => {
-    if (!showProSection) return;
-    setLoadingBalance(true);
-    try {
-      const res = await apiClient("/api/solicitudes/recibidas");
-      if (res.ok) {
-        const json = await res.json();
-        const list = Array.isArray(json?.data) ? json.data : [];
-        let liberado = 0;
-        let retenido = 0;
-        for (const sol of list) {
-          const monto = Number(sol?.monto_presupuestado || sol?.monto || 0);
-          if (!Number.isFinite(monto) || monto <= 0) continue;
-          if (sol?.estado === "FINALIZADA" && sol?.pago_estado === "LIBERADO") {
-            liberado += monto;
-          } else if (
-            sol?.estado === "EN_PROGRESO" ||
-            sol?.pago_estado === "RETENIDO"
-          ) {
-            retenido += monto;
-          }
-        }
-        setEscrowLiberado(liberado);
-        setEscrowRetenido(retenido);
-      }
-    } catch {
-      // Mantener 0 si no hay conexión
-    } finally {
-      setLoadingBalance(false);
-    }
-  }, [showProSection]);
-
   useFocusEffect(
     useCallback(() => {
       void loadStoredConfigs();
-      void loadEscrowBalance();
-    }, [loadStoredConfigs, loadEscrowBalance]),
+      if (showProSection) {
+        void refreshEscrowBalance();
+      }
+    }, [loadStoredConfigs, refreshEscrowBalance, showProSection]),
   );
 
   const openMpModal = () => {
@@ -197,12 +176,6 @@ export default function PaymentsScreen() {
     setBankModalVisible(false);
   };
 
-  const formatARS = (amount: number) =>
-    `$ ${amount.toLocaleString("es-AR", {
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
-    })} ARS`;
-
   const PaymentOption = ({
     icon,
     title,
@@ -262,27 +235,17 @@ export default function PaymentsScreen() {
 
         {showProSection && (
           <>
-            <View
-              style={[styles.balanceCard, { backgroundColor: colors.primary }]}
-            >
-              <Text style={styles.balanceLabel}>SALDO ESCROW DISPONIBLE</Text>
-              {loadingBalance ? (
-                <ActivityIndicator
-                  color="#FFF"
-                  size="small"
-                  style={{ marginVertical: 14 }}
-                />
-              ) : (
-                <Text style={styles.balanceAmount}>
-                  {formatARS(escrowLiberado)}
-                </Text>
-              )}
-              <Text style={styles.balanceHelper}>
-                {escrowRetenido > 0
-                  ? `${formatARS(escrowRetenido)} retenidos en trabajos en curso.`
-                  : "El dinero de tus trabajos se libera aquí."}
-              </Text>
-            </View>
+            <EscrowBalanceCard
+              resumen={escrowResumen}
+              loading={loadingBalance}
+              refreshing={refreshingBalance}
+              error={escrowError}
+              onRetry={refreshEscrowBalance}
+              onPressItem={(solicitudId) =>
+                router.push(`/pagos/${solicitudId}`)
+              }
+              onPressSolicitudes={() => router.push("/solicitudes-trabajo")}
+            />
 
             <Text style={[styles.sectionTitle, { color: colors.primary }]}>
               CUENTAS PARA RETIRAR DINERO
@@ -619,35 +582,6 @@ export default function PaymentsScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   content: { flex: 1, padding: 16 },
-
-  balanceCard: {
-    padding: 24,
-    borderRadius: 20,
-    alignItems: "center",
-    marginBottom: 24,
-    shadowColor: "#FF8C00",
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.3,
-    shadowRadius: 10,
-    elevation: 4,
-  },
-  balanceLabel: {
-    color: "rgba(255,255,255,0.8)",
-    fontSize: 12,
-    fontWeight: "800",
-    letterSpacing: 1,
-  },
-  balanceAmount: {
-    color: "#FFF",
-    fontSize: 36,
-    fontWeight: "800",
-    marginVertical: 8,
-  },
-  balanceHelper: {
-    color: "rgba(255,255,255,0.9)",
-    fontSize: 13,
-    textAlign: "center",
-  },
 
   sectionTitle: {
     fontSize: 13,

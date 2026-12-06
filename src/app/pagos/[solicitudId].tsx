@@ -21,6 +21,7 @@ import { useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
+  DeviceEventEmitter,
   Linking,
   RefreshControl,
   ScrollView,
@@ -322,6 +323,7 @@ export default function PagoSolicitudScreen() {
     try {
       const resultado = await paymentsApi.confirmCompletion(solicitudId);
       await refresh();
+      DeviceEventEmitter.emit("escrow:changed", { solicitudId });
 
       if (resultado.liberado || resultado.estado_pago === "LIBERADO") {
         Alert.alert(

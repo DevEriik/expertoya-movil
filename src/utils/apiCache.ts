@@ -59,6 +59,12 @@ const POLICIES: Array<{ path: RegExp; policy: ApiCachePolicy }> = [
     policy: { ttlMs: 45_000, staleMs: 45_000 },
   },
   {
+    path: /^\/api\/payments\/profesional\/resumen$/,
+    // El saldo escrow cambia cuando se libera un pago: 30 s es un buen
+    // equilibrio entre respuesta instantánea y frescura.
+    policy: { ttlMs: 30_000, staleMs: 30_000 },
+  },
+  {
     path: /^\/api\/professionals\/services$/,
     policy: { ttlMs: 45_000, staleMs: 45_000 },
   },
@@ -176,6 +182,9 @@ function invalidationPrefixes(endpoint: string): string[] {
   }
   if (path.startsWith("/api/reviews")) {
     return ["/api/professionals/"];
+  }
+  if (path.startsWith("/api/payments")) {
+    return ["/api/payments", "/api/solicitudes"];
   }
   if (path.startsWith("/api/solicitudes")) {
     return ["/api/solicitudes", "/api/chat"];

@@ -22,6 +22,7 @@ export interface SolicitudesRealtimeHandlers {
   onContador?: (pendientes: number) => void;
   onCambio?: () => void;
   onCambioCliente?: () => void;
+  onPago?: () => void;
   onEstado?: (estado: SolicitudesRealtimeEstado) => void;
 }
 
@@ -48,6 +49,10 @@ function publicarContador(pendientes: number): void {
 
 function publicarCambio(evento: "onCambio" | "onCambioCliente"): void {
   suscriptores.forEach((h) => h[evento]?.());
+}
+
+function publicarPago(): void {
+  suscriptores.forEach((h) => h.onPago?.());
 }
 
 function inicializarListeners(): void {
@@ -122,6 +127,9 @@ function conectar(): void {
     nuevoSocket.on("solicitudes:mias-cambio", () =>
       publicarCambio("onCambioCliente"),
     );
+    nuevoSocket.on("pago:retenido", () => publicarPago());
+    nuevoSocket.on("pago:liberado", () => publicarPago());
+    nuevoSocket.on("pago:acreditado", () => publicarPago());
   })()
     .catch(() => actualizarEstado("disconnected"))
     .finally(() => {
