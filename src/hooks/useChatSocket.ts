@@ -352,6 +352,10 @@ export const useChatSocket = ({ solicitudId, userId, token }: UseChatSocketParam
     });
 
     socket.on('call:invite', (invitation: VideoCallInvitation) => {
+      if (!invitation?.solicitud_id || invitation.solicitud_id !== solicitudId) return;
+      if (invitation.caller?.id === userId) return;
+      if (invitation.recipient_id && invitation.recipient_id !== userId) return;
+
       if (__DEV__) {
         console.log(
           '📞 [useChatSocket] Invitación de llamada recibida:',
@@ -361,23 +365,27 @@ export const useChatSocket = ({ solicitudId, userId, token }: UseChatSocketParam
       setLlamadaEntrante(invitation);
     });
 
-    socket.on('call:ringing', () => {
+    socket.on('call:ringing', (data?: { solicitud_id?: string }) => {
+      if (data?.solicitud_id && data.solicitud_id !== solicitudId) return;
       setLlamadaSaliente(true);
     });
 
-    socket.on('call:accepted', (data: { roomUrl: string }) => {
+    socket.on('call:accepted', (data: { solicitud_id?: string; roomUrl: string }) => {
+      if (data?.solicitud_id && data.solicitud_id !== solicitudId) return;
       setLlamadaSaliente(false);
       if (data?.roomUrl) setSalaUrlActiva(data.roomUrl);
     });
 
-    socket.on('call:rejected', (data: { reason?: string }) => {
+    socket.on('call:rejected', (data: { solicitud_id?: string; reason?: string }) => {
+      if (data?.solicitud_id && data.solicitud_id !== solicitudId) return;
       setLlamadaSaliente(false);
       setLlamadaEntrante(null);
       setSalaUrlActiva(null);
-      Alert.alert('Llamada Rechazada', data.reason || 'El usuario no pudo responder.');
+      Alert.alert('Llamada Rechazada', data?.reason || 'El usuario no pudo responder.');
     });
 
-    socket.on('call:ended', () => {
+    socket.on('call:ended', (data?: { solicitud_id?: string }) => {
+      if (data?.solicitud_id && data.solicitud_id !== solicitudId) return;
       setLlamadaSaliente(false);
       setLlamadaEntrante(null);
       setSalaUrlActiva(null);

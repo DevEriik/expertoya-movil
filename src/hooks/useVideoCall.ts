@@ -258,12 +258,33 @@ export function useVideoCall({
       callObjectRef.current = call;
 
       call.on('joined-meeting', () => {
+        if (Platform.OS !== 'web' && typeof call.setNativeInCallAudioMode === 'function') {
+          try {
+            call.setNativeInCallAudioMode('video');
+          } catch {}
+        }
+        if (Platform.OS === 'android' && typeof call.setAudioDevice === 'function') {
+          call.setAudioDevice('SPEAKER_PHONE').catch(() => {});
+        }
+        if (typeof call.setLocalAudio === 'function') {
+          try {
+            call.setLocalAudio(true);
+          } catch {}
+        }
+        if (typeof call.setLocalVideo === 'function') {
+          try {
+            call.setLocalVideo(true);
+          } catch {}
+        }
         setCallState('connected');
         setErrorMessage(null);
         syncParticipants(call);
       });
 
       call.on('participant-joined', (evt: any) => {
+        if (Platform.OS === 'android' && typeof call.setAudioDevice === 'function') {
+          call.setAudioDevice('SPEAKER_PHONE').catch(() => {});
+        }
         setRemoteParticipant(evt.participant);
         syncParticipants(call);
       });
@@ -326,9 +347,22 @@ export function useVideoCall({
         setCallState('error');
       });
 
+      if (Platform.OS !== 'web' && typeof call.setNativeInCallAudioMode === 'function') {
+        try {
+          call.setNativeInCallAudioMode('video');
+        } catch (e) {
+          console.warn('[useVideoCall] Error configurando modo audio nativo:', e);
+        }
+      }
+
       const joinOptions: any = {
         url: roomUrl,
         userName: userName || 'Usuario ExpertoYa',
+        audioSource: true,
+        videoSource: true,
+        startAudioOff: false,
+        startVideoOff: false,
+        subscribeToTracksAutomatically: true,
       };
 
       call.join(joinOptions).catch((err: any) => {

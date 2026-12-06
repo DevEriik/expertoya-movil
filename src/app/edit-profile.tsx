@@ -355,6 +355,9 @@ export default function EditProfileScreen() {
   const [showPreview, setShowPreview] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [isGeneratingBio, setIsGeneratingBio] = useState(false);
+  const [bioGeneratedSuccess, setBioGeneratedSuccess] = useState(false);
+  const [bioHistory, setBioHistory] = useState<string[]>([]);
+  const [bioElapsedSeconds, setBioElapsedSeconds] = useState(0);
 
   const [oficiosList, setOficiosList] =
     useState<OficioItem[]>(OFICIOS_CATALOGO);
@@ -406,8 +409,13 @@ export default function EditProfileScreen() {
     }
 
     setIsGeneratingBio(true);
+    setBioGeneratedSuccess(false);
+    setBioElapsedSeconds(0);
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 12000);
+    const elapsedTimer = setInterval(() => {
+      setBioElapsedSeconds((prev) => prev + 1);
+    }, 1000);
 
     try {
       let res = await apiClient("/api/ia/generate-bio", {
@@ -417,6 +425,8 @@ export default function EditProfileScreen() {
           experiencia: aniosExperiencia.trim(),
           bio_actual: bio.trim(),
           nombre: nombre.trim(),
+          apellido: apellido.trim(),
+          evitar: bioHistory,
         }),
         signal: controller.signal,
       });
@@ -425,10 +435,13 @@ export default function EditProfileScreen() {
         const expLabel = aniosExperiencia.trim()
           ? `${aniosExperiencia.trim()} años de experiencia`
           : "trayectoria profesional";
+        const nombreCompleto = [nombre.trim(), apellido.trim()]
+          .filter(Boolean)
+          .join(" ");
         res = await apiClient("/api/ia/generate-description", {
           method: "POST",
           body: JSON.stringify({
-            titulo: `Biografía profesional (${expLabel})`,
+            titulo: `${nombreCompleto ? `${nombreCompleto} - ` : ""}Biografía profesional (${expLabel})`,
             categoria: selectedNames.join(", "),
             descripcion_actual: bio.trim(),
           }),
@@ -437,6 +450,7 @@ export default function EditProfileScreen() {
       }
 
       clearTimeout(timeoutId);
+      clearInterval(elapsedTimer);
 
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
@@ -451,9 +465,13 @@ export default function EditProfileScreen() {
         throw new Error("La IA no devolvió una biografía válida.");
       }
 
-      setBio(generated.slice(0, 300));
+      const finalBio = generated.slice(0, 300);
+      setBio(finalBio);
+      setBioHistory((prev) => [...prev.slice(-4), finalBio]);
+      setBioGeneratedSuccess(true);
     } catch (err: any) {
       clearTimeout(timeoutId);
+      clearInterval(elapsedTimer);
       if (err?.name === "AbortError") {
         Alert.alert(
           "Tiempo de espera agotado",
@@ -466,7 +484,9 @@ export default function EditProfileScreen() {
         );
       }
     } finally {
+      clearInterval(elapsedTimer);
       setIsGeneratingBio(false);
+      setBioElapsedSeconds(0);
     }
   };
 
@@ -1473,10 +1493,24 @@ export default function EditProfileScreen() {
                       ]}
                     >
                       {isGeneratingBio
-                        ? "Redactando biografía..."
-                        : "Generar biografía con IA"}
+                        ? `Redactando biografía... (${bioElapsedSeconds}s)`
+                        : bioGeneratedSuccess
+                          ? "Generar otra alternativa con IA"
+                          : "Generar biografía con IA"}
                     </Text>
                   </TouchableOpacity>
+                  {bioGeneratedSuccess && (
+                    <Text
+                      style={{
+                        fontSize: 12,
+                        color: isDark ? "#34D399" : "#047857",
+                        marginBottom: 8,
+                        fontWeight: "600",
+                      }}
+                    >
+                      ✓ Biografía generada. Podés editarla o tocar el botón para ver otra alternativa.
+                    </Text>
+                  )}
                   <TextInput
                     style={[
                       styles.textArea,

@@ -99,6 +99,61 @@ interface SearchCriteria {
   coords: Coords | null;
 }
 
+const normalizeText = (value: string): string =>
+  value
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
+
+const CITY_CENTER_FALLBACKS: { pattern: RegExp; coords: Coords }[] = [
+  { pattern: /neuquen/, coords: { lat: -38.9516, lng: -68.0591 } },
+  { pattern: /plottier/, coords: { lat: -38.9667, lng: -68.2333 } },
+  { pattern: /cipolletti/, coords: { lat: -38.9339, lng: -67.9903 } },
+  { pattern: /centenario/, coords: { lat: -38.8294, lng: -68.1319 } },
+];
+
+const geocodeManualAddress = async (raw: string): Promise<Coords | null> => {
+  const cleaned = raw.trim();
+  if (cleaned.length < 3) return null;
+
+  const norm = normalizeText(cleaned);
+  const hasRegionHint =
+    /neuquen|plottier|cipolletti|centenario|rio negro|argentina/.test(norm);
+  const queries = hasRegionHint
+    ? [`${cleaned}, Argentina`]
+    : [`${cleaned}, Neuquén, Argentina`, `${cleaned}, Argentina`];
+
+  for (const q of queries) {
+    try {
+      const res = await fetch(
+        `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(q)}`,
+        {
+          headers: {
+            Accept: "application/json",
+            "User-Agent": "ExpertoYa-Mobile/1.0",
+          },
+        },
+      );
+      if (res.ok) {
+        const list = await res.json();
+        if (Array.isArray(list) && list.length > 0) {
+          const lat = Number(list[0].lat);
+          const lng = Number(list[0].lon);
+          if (!isNaN(lat) && !isNaN(lng)) {
+            return { lat, lng };
+          }
+        }
+      }
+    } catch {
+      // Continuar al siguiente intento o fallback
+    }
+  }
+
+  const cityFallback = CITY_CENTER_FALLBACKS.find((c) => c.pattern.test(norm));
+  return cityFallback ? cityFallback.coords : null;
+};
+
 const buildSearchParams = (
   criteria: SearchCriteria,
   includeCoords: boolean,
@@ -109,7 +164,7 @@ const buildSearchParams = (
     params.append("lat", String(criteria.coords.lat));
     params.append("lng", String(criteria.coords.lng));
   }
-  if (!criteria.useGPS && criteria.direccion.trim()) {
+  if (!criteria.useGPS && !includeCoords && criteria.direccion.trim()) {
     params.append("direccion", criteria.direccion.trim());
   }
   if (criteria.profesion) params.append("profesion", criteria.profesion);
@@ -124,7 +179,7 @@ const buildSearchParams = (
 };
 
 const fetchProfessionalsWithFallback = async (criteria: SearchCriteria) => {
-  const includeCoords = criteria.useGPS && Boolean(criteria.coords);
+  const includeCoords = Boolean(criteria.coords);
   const queryWithCoords = buildSearchParams(criteria, includeCoords);
   const response = await apiClient(
     `/api/profesionales/buscar${queryWithCoords ? `?${queryWithCoords}` : ""}`,
@@ -139,9 +194,9 @@ const fetchProfessionalsWithFallback = async (criteria: SearchCriteria) => {
     : [];
   const fueraDeCobertura = Boolean(data?.fueraDeCobertura);
 
-  // Fallback: if GPS coords were sent and backend returned 0 (e.g. professionals
+  // Fallback: if coords were sent and backend returned 0 (e.g. professionals
   // in DB without saved latitud/longitud), retry without lat/lng so they still appear.
-  if (criteria.useGPS && criteria.coords && !fueraDeCobertura && result.length === 0) {
+  if (criteria.coords && !fueraDeCobertura && result.length === 0) {
     const fallbackQuery = buildSearchParams(criteria, false);
     const fallbackRes = await apiClient(
       `/api/profesionales/buscar${fallbackQuery ? `?${fallbackQuery}` : ""}`,
@@ -181,6 +236,7 @@ export default function BusquedaScreen() {
 
   const [useGPS, setUseGPS] = useState(true);
   const [manualAddress, setManualAddress] = useState("");
+  const [manualCoords, setManualCoords] = useState<Coords | null>(null);
   const [outOfZone, setOutOfZone] = useState(false);
 
   const [searchTerm, setSearchTerm] = useState("");
@@ -232,14 +288,19 @@ export default function BusquedaScreen() {
       .catch(() => {});
   }, []);
 
+  const activeCoords = useGPS ? coords : manualCoords;
+
   useEffect(() => {
-    if (useGPS && coords) {
-      const inside = isInCoverageZone({ lat: coords.lat, lng: coords.lng });
+    if (activeCoords) {
+      const inside = isInCoverageZone({
+        lat: activeCoords.lat,
+        lng: activeCoords.lng,
+      });
       setOutOfZone(!inside);
     } else {
       setOutOfZone(false);
     }
-  }, [coords, useGPS]);
+  }, [activeCoords]);
 
   const currentCriteria = useCallback(
     (): SearchCriteria => ({
@@ -250,7 +311,7 @@ export default function BusquedaScreen() {
       sortByPriceAsc,
       direccion: manualAddress,
       useGPS,
-      coords,
+      coords: useGPS ? coords : manualCoords,
     }),
     [
       searchTerm,
@@ -261,6 +322,7 @@ export default function BusquedaScreen() {
       manualAddress,
       useGPS,
       coords,
+      manualCoords,
     ],
   );
 
@@ -296,6 +358,16 @@ export default function BusquedaScreen() {
       // Otra búsqueda más nueva ya tomó el control mientras se resolvía la
       // ubicación: esta respuesta debe descartarse.
       if (requestId !== searchRequestIdRef.current) return;
+
+      if (!activeUseGPS && criteria.direccion.trim() && !searchCoords) {
+        setLoading(true);
+        const geocoded = await geocodeManualAddress(criteria.direccion);
+        if (requestId !== searchRequestIdRef.current) return;
+        if (geocoded) {
+          searchCoords = geocoded;
+          setManualCoords(geocoded);
+        }
+      }
 
       setLoading(true);
       try {
@@ -389,14 +461,19 @@ export default function BusquedaScreen() {
     if (!profesionesLoaded || autoSearchRef.current === oficioParam) return;
 
     autoSearchRef.current = oficioParam;
-    const match = profesiones.find(
-      (p) => p.nombre.toLowerCase() === oficioParam.toLowerCase(),
-    );
-    const profesionId = match?._id ?? "";
-    setSearchTerm(oficioParam);
-    setSelectedProfesion(profesionId);
+    const normTarget = normalizeText(oficioParam);
+    const match =
+      profesiones.find((p) => normalizeText(p.nombre) === normTarget) ||
+      profesiones.find(
+        (p) =>
+          normalizeText(p.nombre).includes(normTarget) ||
+          normTarget.includes(normalizeText(p.nombre)),
+      );
+    const profesionFilterValue = match?._id || oficioParam;
+    setSearchTerm("");
+    setSelectedProfesion(match?._id ?? "");
     void runSearch(
-      { ...currentCriteria(), nombre: oficioParam, profesion: profesionId },
+      { ...currentCriteria(), nombre: "", profesion: profesionFilterValue },
       { requestLocation: false },
     );
   }, [oficioParam, profesionesLoaded, profesiones, currentCriteria, runSearch]);
@@ -420,19 +497,19 @@ export default function BusquedaScreen() {
   }, [getCurrentLocation, isFocused]);
 
   const profesionalesVisibles = useMemo(() => {
-    if (!useGPS || !coords) return profesionales;
+    if (!activeCoords) return profesionales;
 
     return profesionales
       .map((p) => {
         if (typeof p.distanciaKm === "number") return p;
-        const resolved = resolveProfessionalCoords(p, coords);
+        const resolved = resolveProfessionalCoords(p, activeCoords);
         return {
           ...p,
-          distanciaKm: Number(haversineKm(coords, resolved).toFixed(2)),
+          distanciaKm: Number(haversineKm(activeCoords, resolved).toFixed(2)),
         };
       })
       .filter((p) => (p.distanciaKm ?? Infinity) <= radioKm);
-  }, [profesionales, radioKm, useGPS, coords]);
+  }, [profesionales, radioKm, activeCoords]);
 
   const siguienteRadio = RADIOS_KM.find((r) => r > radioKm);
   const sinResultadosEnRadio =
@@ -493,8 +570,8 @@ export default function BusquedaScreen() {
 
               <ProfessionalsMap
                 profesionales={profesionalesVisibles}
-                userCoords={useGPS ? coords : null}
-                radioKm={useGPS && coords ? radioKm : 0}
+                userCoords={activeCoords}
+                radioKm={activeCoords ? radioKm : 0}
                 onSelectProfesional={(pro) =>
                   handleSelectProfesional(pro as Profesional)
                 }
@@ -614,7 +691,7 @@ export default function BusquedaScreen() {
                   </View>
                 )}
 
-                {useGPS && coords && (
+                {activeCoords && (
                   <View style={styles.radiusSection}>
                     <Text style={[styles.filterLabel, { color: colors.text }]}>
                       Distancia máxima
@@ -666,10 +743,15 @@ export default function BusquedaScreen() {
                         color: colors.text,
                       },
                     ]}
-                    placeholder="Ingresá tu dirección (calle, número, ciudad)"
+                    placeholder="Ingresá tu dirección (ej: Av. Argentina 450, Neuquén)"
                     placeholderTextColor={colors.textSecondary}
                     value={manualAddress}
-                    onChangeText={setManualAddress}
+                    onChangeText={(text) => {
+                      setManualAddress(text);
+                      if (manualCoords) setManualCoords(null);
+                    }}
+                    onSubmitEditing={handleSearch}
+                    returnKeyType="search"
                   />
                 )}
                 {!useGPS && (
@@ -679,7 +761,9 @@ export default function BusquedaScreen() {
                       { color: colors.textSecondary },
                     ]}
                   >
-                    El filtro por distancia se aplica solo con GPS.
+                    {manualCoords
+                      ? `Dirección ubicada: ${manualCoords.lat.toFixed(4)}, ${manualCoords.lng.toFixed(4)}`
+                      : "Ingresá calle y altura o ciudad y presioná Buscar."}
                   </Text>
                 )}
 
@@ -723,7 +807,7 @@ export default function BusquedaScreen() {
                 />
                 <TextInput
                   style={[styles.searchInput, { color: colors.text }]}
-                  placeholder="Buscar por nombre..."
+                  placeholder="Buscar por nombre u oficio..."
                   placeholderTextColor={colors.textSecondary}
                   value={searchTerm}
                   onChangeText={setSearchTerm}
