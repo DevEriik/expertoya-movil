@@ -55,6 +55,39 @@ export interface Payout {
   pagado_en: string | null;
 }
 
+export interface EscrowPayout {
+  estado: string;
+  monto: string;
+  metodo: string;
+  pagado_en: string | null;
+}
+
+export interface EscrowItem {
+  solicitud_id: string;
+  servicio: string;
+  cliente: string;
+  fecha_liberacion: string | null;
+  monto_total: string;
+  comision_plataforma: string;
+  fee_mp: string;
+  neto_profesional: string;
+  pago_estado: string;
+  payout: EscrowPayout | null;
+}
+
+export interface EscrowTotales {
+  liberado_pendiente: string;
+  acreditado: string;
+  retenido: string;
+}
+
+export interface EscrowSummary {
+  ok: boolean;
+  moneda: Moneda;
+  totales: EscrowTotales | null;
+  items: EscrowItem[];
+}
+
 export interface PaymentDetails {
   ok: boolean;
   solicitud_id: string;
@@ -107,6 +140,145 @@ export class PaymentsApiError extends Error {
   }
 }
 
+type PaymentRequestOptions = RequestInit & { bypassCache?: boolean };
+
+type JsonRecord = Record<string, unknown>;
+
+const isRecord = (value: unknown): value is JsonRecord =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+const asString = (value: unknown, fallback = ""): string => {
+  if (typeof value === "string" && value.trim().length > 0) return value;
+  if (typeof value === "number" && Number.isFinite(value)) return String(value);
+  return fallback;
+};
+
+const asNullableString = (value: unknown): string | null => {
+  const text = asString(value);
+  return text.length > 0 ? text : null;
+};
+
+const normalizeEscrowPayout = (value: unknown): EscrowPayout | null => {
+  if (!isRecord(value)) return null;
+
+  return {
+    estado: asString(value.estado ?? value.status),
+    monto: asString(value.monto ?? value.amount, "0"),
+    metodo: asString(value.metodo ?? value.method),
+    pagado_en: asNullableString(
+      value.pagado_en ?? value.fecha_pago ?? value.paid_at,
+    ),
+  };
+};
+
+const normalizeEscrowItem = (value: unknown): EscrowItem | null => {
+  if (!isRecord(value)) return null;
+
+  const solicitudId = asString(
+    value.solicitud_id ?? value.solicitudId ?? value.id,
+  );
+  if (!solicitudId) return null;
+
+  const servicioRaw = value.servicio ?? value.titulo_servicio ?? value.titulo;
+  const servicio = isRecord(servicioRaw)
+    ? asString(
+        servicioRaw.titulo_servicio ??
+          servicioRaw.titulo ??
+          servicioRaw.nombre,
+      )
+    : asString(servicioRaw);
+
+  const clienteRaw =
+    value.cliente ?? value.cliente_nombre ?? value.nombre_cliente;
+  const cliente = isRecord(clienteRaw)
+    ? asString(clienteRaw.nombre_completo) ||
+      `${asString(clienteRaw.nombre)} ${asString(clienteRaw.apellido)}`.trim()
+    : asString(clienteRaw);
+
+  return {
+    solicitud_id: solicitudId,
+    servicio,
+    cliente,
+    fecha_liberacion: asNullableString(
+      value.fecha_liberacion ??
+        value.fecha_liberacion_pago ??
+        value.fecha_liberado_en ??
+        value.fecha_pago ??
+        value.fechaLiberacion,
+    ),
+    monto_total: asString(
+      value.monto_total ?? value.monto_acordado ?? value.monto,
+      "0",
+    ),
+    comision_plataforma: asString(
+      value.comision_plataforma ?? value.comision,
+      "0",
+    ),
+    fee_mp: asString(value.fee_mp, "0"),
+    neto_profesional: asString(
+      value.neto_profesional ?? value.monto_neto ?? value.neto,
+      "0",
+    ),
+    pago_estado: asString(
+      value.pago_estado ?? value.estado_pago ?? value.estado,
+    ),
+    payout: normalizeEscrowPayout(value.payout),
+  };
+};
+
+const normalizeEscrowSummary = (raw: unknown): EscrowSummary => {
+  const root = isRecord(raw) ? raw : {};
+  const data = isRecord(root.data) ? root.data : null;
+  const resumen = isRecord(root.resumen) ? root.resumen : null;
+  const payload = data ?? resumen ?? root;
+
+  const itemsRaw = Array.isArray(payload.items)
+    ? payload.items
+    : Array.isArray(payload.pagos)
+      ? payload.pagos
+      : Array.isArray(root.items)
+        ? root.items
+        : [];
+
+  const items = itemsRaw
+    .map(normalizeEscrowItem)
+    .filter((item): item is EscrowItem => item !== null);
+
+  const totalesRaw = isRecord(payload.totales)
+    ? payload.totales
+    : isRecord(payload.totals)
+      ? payload.totals
+      : isRecord(root.totales)
+        ? root.totales
+        : isRecord(root.totals)
+          ? root.totals
+          : null;
+
+  return {
+    ok: payload.ok !== false,
+    moneda: "ARS",
+    totales: totalesRaw
+      ? {
+          liberado_pendiente: asString(
+            totalesRaw.liberado_pendiente ??
+              totalesRaw.pendiente ??
+              totalesRaw.total_liberado_pendiente,
+            "0",
+          ),
+          acreditado: asString(
+            totalesRaw.acreditado ?? totalesRaw.total_acreditado,
+            "0",
+          ),
+          retenido: asString(
+            totalesRaw.retenido ?? totalesRaw.total_retenido,
+            "0",
+          ),
+        }
+      : null,
+    items,
+  };
+};
+
 async function leerError(response: Response): Promise<string> {
   try {
     const data = await response.json();
@@ -118,7 +290,7 @@ async function leerError(response: Response): Promise<string> {
 
 async function request<T>(
   endpoint: string,
-  options?: RequestInit,
+  options?: PaymentRequestOptions,
 ): Promise<T> {
   const response = await apiClient(endpoint, options);
 
@@ -139,6 +311,15 @@ export const paymentsApi = {
 
   getDetails(solicitudId: string): Promise<PaymentDetails> {
     return request<PaymentDetails>(`/api/payments/solicitud/${solicitudId}`);
+  },
+
+  async getEscrowSummary(options?: {
+    bypassCache?: boolean;
+  }): Promise<EscrowSummary> {
+    const raw = await request<unknown>("/api/payments/profesional/resumen", {
+      bypassCache: options?.bypassCache,
+    });
+    return normalizeEscrowSummary(raw);
   },
 
   confirmCompletion(
