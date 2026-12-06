@@ -1,23 +1,25 @@
+import { AdminDisputasTabMobile } from "@/components/admin/AdminDisputasTabMobile";
+import { AdminProfessionalsTabMobile } from "@/components/admin/AdminProfessionalsTabMobile";
+import { Ionicons } from "@/components/ui/VectorIcons";
+import { useAccessibility } from "@/context/AccessibilityContext";
+import { useTheme } from "@/hooks/use-theme";
+import { useRouter } from "@/navigation/routerCompat";
+import { getAdminSession, type SessionUser } from "@/utils/adminSession";
 import React, { useEffect, useState } from "react";
 import {
+  ActivityIndicator,
   SafeAreaView,
-  View,
+  ScrollView,
+  StyleSheet,
   Text,
   TouchableOpacity,
-  StyleSheet,
-  useColorScheme,
-  ScrollView,
-  ActivityIndicator,
+  View,
 } from "react-native";
-import { router } from "expo-router";
-import { ShieldCheck, Scale, ArrowLeft, Lock } from "lucide-react-native";
-import { getAdminSession, type SessionUser } from "@/utils/adminSession";
-import { AdminProfessionalsTabMobile } from "@/components/admin/AdminProfessionalsTabMobile";
-import { AdminDisputasTabMobile } from "@/components/admin/AdminDisputasTabMobile";
 
 export default function AdminPanelScreen() {
-  const colorScheme = useColorScheme();
-  const isDark = colorScheme === "dark";
+  const { isDarkMode: isDark } = useAccessibility();
+  const colors = useTheme();
+  const router = useRouter();
 
   const [checkingRole, setCheckingRole] = useState(true);
   const [isAdmin, setIsAdmin] = useState(false);
@@ -47,30 +49,22 @@ export default function AdminPanelScreen() {
   }, []);
 
   const palette = {
-    bg: isDark ? "#121826" : "#FDFCF4",
-    surface: isDark ? "#1F2937" : "#FFFFFF",
-    textPrimary: isDark ? "#F9FAFB" : "#283593",
-    textSecondary: isDark ? "#9CA3AF" : "#4B5563",
-    brandOrange: isDark ? "#FFB74D" : "#FF8C00",
+    bg: colors.background || (isDark ? "#121826" : "#FDFCF4"),
+    surface: colors.backgroundElement || (isDark ? "#1F2937" : "#FFFFFF"),
+    textPrimary: isDark ? "#FFFFFF" : "#1A237E",
+    textSecondary: colors.textSecondary || (isDark ? "#A0AAB2" : "#64748B"),
+    brandOrange: colors.primary || (isDark ? "#FFB74D" : "#FF8A00"),
     accentTeal: isDark ? "#33EFA5" : "#00BFA5",
     danger: isDark ? "#F87171" : "#EF4444",
     success: isDark ? "#34D399" : "#10B981",
-    border: isDark ? "#374151" : "#E5E7EB",
+    border: isDark ? "#334155" : "#E5E7EB",
   };
 
   if (checkingRole) {
     return (
       <SafeAreaView style={[styles.centered, { backgroundColor: palette.bg }]}>
         <ActivityIndicator size="large" color={palette.brandOrange} />
-        <Text
-          style={[
-            styles.helperText,
-            {
-              color: palette.textSecondary,
-              fontFamily: "PlusJakartaSans-Regular",
-            },
-          ]}
-        >
+        <Text style={[styles.helperText, { color: palette.textSecondary }]}>
           Verificando permisos de administrador...
         </Text>
       </SafeAreaView>
@@ -80,27 +74,11 @@ export default function AdminPanelScreen() {
   if (!isAdmin) {
     return (
       <SafeAreaView style={[styles.centered, { backgroundColor: palette.bg }]}>
-        <Lock size={38} color={palette.danger} />
-        <Text
-          style={[
-            styles.restrictedTitle,
-            {
-              color: palette.textPrimary,
-              fontFamily: "PlusJakartaSans-Bold",
-            },
-          ]}
-        >
+        <Ionicons name="lock-closed" size={38} color={palette.danger} />
+        <Text style={[styles.restrictedTitle, { color: palette.textPrimary }]}>
           Acceso restringido
         </Text>
-        <Text
-          style={[
-            styles.restrictedDesc,
-            {
-              color: palette.textSecondary,
-              fontFamily: "PlusJakartaSans-Regular",
-            },
-          ]}
-        >
+        <Text style={[styles.restrictedDesc, { color: palette.textSecondary }]}>
           Este panel está disponible únicamente para cuentas con rol de
           Administrador.
         </Text>
@@ -108,11 +86,7 @@ export default function AdminPanelScreen() {
           style={[styles.backBtn, { backgroundColor: palette.brandOrange }]}
           onPress={() => router.back()}
         >
-          <Text
-            style={[styles.backBtnText, { fontFamily: "PlusJakartaSans-Bold" }]}
-          >
-            Volver
-          </Text>
+          <Text style={styles.backBtnText}>Volver</Text>
         </TouchableOpacity>
       </SafeAreaView>
     );
@@ -120,7 +94,6 @@ export default function AdminPanelScreen() {
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: palette.bg }]}>
-      {/* Cabecera */}
       <View
         style={[
           styles.header,
@@ -135,30 +108,14 @@ export default function AdminPanelScreen() {
           style={styles.iconBtn}
           accessibilityLabel="Volver"
         >
-          <ArrowLeft size={22} color={palette.textPrimary} />
+          <Ionicons name="arrow-back" size={22} color={palette.textPrimary} />
         </TouchableOpacity>
 
         <View style={styles.headerTextWrap}>
-          <Text
-            style={[
-              styles.title,
-              {
-                color: palette.textPrimary,
-                fontFamily: "PlusJakartaSans-ExtraBold",
-              },
-            ]}
-          >
+          <Text style={[styles.title, { color: palette.textPrimary }]}>
             Panel de Administración
           </Text>
-          <Text
-            style={[
-              styles.subtitle,
-              {
-                color: palette.textSecondary,
-                fontFamily: "PlusJakartaSans-Regular",
-              },
-            ]}
-          >
+          <Text style={[styles.subtitle, { color: palette.textSecondary }]}>
             {adminUser?.nombre
               ? `${adminUser.nombre} (ADMIN)`
               : "Administrador"}{" "}
@@ -167,7 +124,6 @@ export default function AdminPanelScreen() {
         </View>
       </View>
 
-      {/* Mensaje de estado */}
       {feedback && (
         <TouchableOpacity
           onPress={() => setFeedback(null)}
@@ -191,7 +147,7 @@ export default function AdminPanelScreen() {
             style={{
               color:
                 feedback.tipo === "success" ? palette.success : palette.danger,
-              fontFamily: "PlusJakartaSans-Bold",
+              fontWeight: "700",
               fontSize: 12,
               flex: 1,
             }}
@@ -201,7 +157,7 @@ export default function AdminPanelScreen() {
           <Text
             style={{
               color: palette.textSecondary,
-              fontFamily: "PlusJakartaSans-Medium",
+              fontWeight: "600",
               fontSize: 11,
             }}
           >
@@ -210,7 +166,6 @@ export default function AdminPanelScreen() {
         </TouchableOpacity>
       )}
 
-      {/* Pestañas principales */}
       <View style={styles.tabsRow}>
         <TouchableOpacity
           style={[
@@ -220,15 +175,19 @@ export default function AdminPanelScreen() {
                 activeTab === "professionals"
                   ? palette.brandOrange
                   : palette.surface,
-              borderColor: palette.border,
+              borderColor:
+                activeTab === "professionals"
+                  ? palette.brandOrange
+                  : palette.border,
             },
           ]}
           onPress={() => setActiveTab("professionals")}
         >
-          <ShieldCheck
+          <Ionicons
+            name="shield-checkmark"
             size={18}
             color={
-              activeTab === "professionals" ? "#121826" : palette.textPrimary
+              activeTab === "professionals" ? "#FFFFFF" : palette.textPrimary
             }
           />
           <Text
@@ -237,9 +196,8 @@ export default function AdminPanelScreen() {
               {
                 color:
                   activeTab === "professionals"
-                    ? "#121826"
+                    ? "#FFFFFF"
                     : palette.textPrimary,
-                fontFamily: "PlusJakartaSans-Bold",
               },
             ]}
           >
@@ -253,12 +211,14 @@ export default function AdminPanelScreen() {
             {
               backgroundColor:
                 activeTab === "disputes" ? palette.danger : palette.surface,
-              borderColor: palette.border,
+              borderColor:
+                activeTab === "disputes" ? palette.danger : palette.border,
             },
           ]}
           onPress={() => setActiveTab("disputes")}
         >
-          <Scale
+          <Ionicons
+            name="hammer"
             size={18}
             color={activeTab === "disputes" ? "#FFFFFF" : palette.textPrimary}
           />
@@ -268,7 +228,6 @@ export default function AdminPanelScreen() {
               {
                 color:
                   activeTab === "disputes" ? "#FFFFFF" : palette.textPrimary,
-                fontFamily: "PlusJakartaSans-Bold",
               },
             ]}
           >
@@ -283,13 +242,11 @@ export default function AdminPanelScreen() {
       >
         {activeTab === "professionals" ? (
           <AdminProfessionalsTabMobile
-            isDark={isDark}
             token={token}
             onNotify={(tipo, texto) => setFeedback({ tipo, texto })}
           />
         ) : (
           <AdminDisputasTabMobile
-            isDark={isDark}
             token={token}
             onNotify={(tipo, texto) => setFeedback({ tipo, texto })}
           />
@@ -308,11 +265,11 @@ const styles = StyleSheet.create({
     padding: 24,
     gap: 12,
   },
-  helperText: { fontSize: 13 },
-  restrictedTitle: { fontSize: 20 },
-  restrictedDesc: { fontSize: 14, textAlign: "center" },
+  helperText: { fontSize: 13, fontWeight: "500" },
+  restrictedTitle: { fontSize: 20, fontWeight: "800" },
+  restrictedDesc: { fontSize: 14, textAlign: "center", fontWeight: "500" },
   backBtn: { paddingHorizontal: 20, paddingVertical: 11, borderRadius: 12 },
-  backBtnText: { color: "#121826", fontSize: 14 },
+  backBtnText: { color: "#FFFFFF", fontSize: 14, fontWeight: "700" },
   header: {
     flexDirection: "row",
     alignItems: "center",
@@ -323,8 +280,8 @@ const styles = StyleSheet.create({
   },
   iconBtn: { padding: 6 },
   headerTextWrap: { flex: 1 },
-  title: { fontSize: 18 },
-  subtitle: { fontSize: 12, marginTop: 2 },
+  title: { fontSize: 18, fontWeight: "800" },
+  subtitle: { fontSize: 12, marginTop: 2, fontWeight: "500" },
   feedbackBanner: {
     marginHorizontal: 14,
     marginTop: 10,
@@ -351,7 +308,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     gap: 8,
   },
-  tabLabel: { fontSize: 14 },
+  tabLabel: { fontSize: 14, fontWeight: "700" },
   content: { flex: 1 },
   contentPadding: { padding: 14, paddingBottom: 36 },
 });
