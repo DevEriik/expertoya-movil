@@ -142,11 +142,13 @@ export default function ProfilePreviewModal({
   const [solicitudVisible, setSolicitudVisible] = useState(false);
 
   const { usuario } = useAuth();
+  const currentUserId = usuario?.id || (usuario as any)?.userId;
   const isCurrentPro = Boolean(
-    usuario?.id &&
-      (usuario.id === profesionalId ||
-        usuario.rol === "PROFESIONAL" ||
-        usuario.id === (usuario as any)?.userId)
+    currentUserId &&
+      profesionalId &&
+      currentUserId === profesionalId &&
+      usuario?.rol === "PROFESIONAL" &&
+      !isCliente
   );
 
   interface ReviewItem {

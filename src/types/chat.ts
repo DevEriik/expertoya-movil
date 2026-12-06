@@ -166,6 +166,7 @@ export const buildGoogleCalendarUrl = (
 
 export interface VideoCallInvitation {
   solicitud_id: string;
+  recipient_id?: string;
   roomUrl: string;
   roomName: string;
   caller: {
