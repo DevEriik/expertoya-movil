@@ -1,6 +1,19 @@
+import type { AppAlertVariant } from '@/components/AppAlertModal';
 import { API_URL as BASE_API_URL } from '@/utils/api';
-import { useEffect, useState } from "react";
-import { Alert, Platform } from "react-native";
+import { useCallback, useEffect, useState } from "react";
+import { Platform } from "react-native";
+
+export interface DiagnosticoAlertState {
+  visible: boolean;
+  variant: AppAlertVariant;
+  icon?: string;
+  title: string;
+  message: string;
+  primaryLabel?: string;
+  onPrimaryPress?: () => void;
+  secondaryLabel?: string;
+  onSecondaryPress?: () => void;
+}
 
 type ImagePickerAsset = import('@/utils/mediaPicker').ImagePickerAsset;
 type ImagePickerModule = typeof import('@/utils/mediaPicker').ImagePicker;
@@ -37,6 +50,11 @@ export const useDiagnosticoIA = () => {
   const [oficios, setOficios] = useState<string[]>([]);
   const [imagenSeleccionada, setImagenSeleccionada] =
     useState<ImagePickerAsset | null>(null);
+  const [alertState, setAlertState] = useState<DiagnosticoAlertState | null>(
+    null,
+  );
+
+  const dismissAlert = useCallback(() => setAlertState(null), []);
 
   useEffect(() => {
     if (Platform.OS !== "android") return;
@@ -61,31 +79,40 @@ export const useDiagnosticoIA = () => {
       return;
     }
     setIsListening(true);
-    Alert.alert(
-      "Dictado por Voz",
-      "Escuchando tu consulta... Di lo que necesitas y lo transcribiremos en el campo de texto.",
-      [
-        {
-          text: "Cancelar",
-          style: "cancel",
-          onPress: () => setIsListening(false),
-        },
-        {
-          text: "Insertar ejemplo",
-          onPress: () => {
-            setPromptText("Necesito arreglar una filtración en el baño");
-            setIsListening(false);
-          },
-        },
-      ],
-    );
+    setAlertState({
+      visible: true,
+      variant: "info",
+      icon: "mic-outline",
+      title: "Dictado por Voz",
+      message:
+        "Escuchando tu consulta... Di lo que necesitas y lo transcribiremos en el campo de texto.",
+      secondaryLabel: "Cancelar",
+      onSecondaryPress: () => {
+        setIsListening(false);
+        dismissAlert();
+      },
+      primaryLabel: "Insertar ejemplo",
+      onPrimaryPress: () => {
+        setPromptText("Necesito arreglar una filtración en el baño");
+        setIsListening(false);
+        dismissAlert();
+      },
+    });
   };
 
   const seleccionarFoto = async () => {
     const ImagePicker = loadImagePicker();
     const { status } = await ImagePicker.requestCameraPermissionsAsync();
     if (status !== "granted") {
-      Alert.alert("Permiso denegado", "Necesitamos acceso a la cámara.");
+      setAlertState({
+        visible: true,
+        variant: "warning",
+        icon: "camera-outline",
+        title: "Permiso denegado",
+        message: "Necesitamos acceso a la cámara para tomar una foto.",
+        primaryLabel: "Aceptar",
+        onPrimaryPress: dismissAlert,
+      });
       return;
     }
     const result = await ImagePicker.launchCameraAsync({
@@ -117,10 +144,15 @@ export const useDiagnosticoIA = () => {
     const texto = promptText.trim();
 
     if (!imagenSeleccionada && !texto) {
-      Alert.alert(
-        "Falta información",
-        "Por favor, adjunta una foto o describe el problema.",
-      );
+      setAlertState({
+        visible: true,
+        variant: "warning",
+        icon: "sparkles-outline",
+        title: "Falta información",
+        message: "Por favor, adjunta una foto o describe el problema.",
+        primaryLabel: "Entendido",
+        onPrimaryPress: dismissAlert,
+      });
       return;
     }
 
@@ -153,19 +185,30 @@ export const useDiagnosticoIA = () => {
       const { status, data } = await enviarMultipart(API_URL, formData);
 
       if (status < 200 || status >= 300) {
-        Alert.alert(
-          "Diagnóstico IA",
-          data?.error || "No pudimos procesar la solicitud.",
-        );
+        setAlertState({
+          visible: true,
+          variant: "warning",
+          icon: "sparkles-outline",
+          title: "Diagnóstico IA",
+          message: data?.error || "No pudimos procesar la solicitud.",
+          primaryLabel: "Entendido",
+          onPrimaryPress: dismissAlert,
+        });
       } else {
         setOficios(data?.oficios_sugeridos ?? []);
       }
     } catch (error) {
       console.error("Error de red:", error);
-      Alert.alert(
-        "Error de conexión",
-        "No pudimos conectar con el servidor. Verifica que el backend esté corriendo.",
-      );
+      setAlertState({
+        visible: true,
+        variant: "danger",
+        icon: "cloud-offline-outline",
+        title: "Error de conexión",
+        message:
+          "No pudimos conectar con el servidor. Verifica tu conexión e intenta nuevamente.",
+        primaryLabel: "Aceptar",
+        onPrimaryPress: dismissAlert,
+      });
     } finally {
       setIsLoading(false);
     }
@@ -183,5 +226,7 @@ export const useDiagnosticoIA = () => {
     seleccionarDeGaleria,
     quitarFoto,
     enviarConsulta,
+    alertState,
+    dismissAlert,
   };
 };

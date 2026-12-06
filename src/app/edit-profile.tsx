@@ -23,6 +23,7 @@ import DateTimePicker, {
 import { DocumentPicker, ImagePicker } from "@/utils/mediaPicker";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import AppAlertModal, { type AppAlertVariant } from "@/components/AppAlertModal";
 import { useAccessibility } from "@/context/AccessibilityContext";
 import { useAuth } from "@/context/AuthContext";
 import { useTheme } from "@/hooks/use-theme";
@@ -358,6 +359,13 @@ export default function EditProfileScreen() {
   const [bioGeneratedSuccess, setBioGeneratedSuccess] = useState(false);
   const [bioHistory, setBioHistory] = useState<string[]>([]);
   const [bioElapsedSeconds, setBioElapsedSeconds] = useState(0);
+  const [saveAlertModal, setSaveAlertModal] = useState<{
+    visible: boolean;
+    variant: AppAlertVariant;
+    title: string;
+    message: string;
+    onConfirm?: () => void;
+  } | null>(null);
 
   const [oficiosList, setOficiosList] =
     useState<OficioItem[]>(OFICIOS_CATALOGO);
@@ -1065,17 +1073,26 @@ export default function EditProfileScreen() {
       invalidatePublicServicesCache(usuario?.id);
 
       if (perfilOk && disponibilidadOk) {
-        Alert.alert("Éxito", "Tus datos han sido guardados exitosamente.", [
-          { text: "Aceptar", onPress: () => router.back() },
-        ]);
+        setSaveAlertModal({
+          visible: true,
+          variant: "success",
+          title: "¡Cambios guardados!",
+          message: "Tus datos han sido guardados exitosamente.",
+          onConfirm: () => {
+            setSaveAlertModal(null);
+            router.back();
+          },
+        });
       } else {
         const seccion = !perfilOk ? "tu perfil" : "tu disponibilidad";
         const detalle = !perfilOk ? perfilError : disponibilidadError;
-        Alert.alert(
-          "Guardado parcial",
-          `No pudimos guardar ${seccion}: ${detalle}. Tus datos siguen en el formulario para que reintentes.`,
-          [{ text: "Aceptar" }],
-        );
+        setSaveAlertModal({
+          visible: true,
+          variant: "warning",
+          title: "Guardado parcial",
+          message: `No pudimos guardar ${seccion}: ${detalle}. Tus datos siguen en el formulario para que reintentes.`,
+          onConfirm: () => setSaveAlertModal(null),
+        });
       }
     } catch (error: any) {
       console.warn("Error al guardar el perfil:", error);
@@ -2182,6 +2199,20 @@ export default function EditProfileScreen() {
               }))}
           />
         </React.Suspense>
+      )}
+
+      {saveAlertModal && (
+        <AppAlertModal
+          visible={saveAlertModal.visible}
+          variant={saveAlertModal.variant}
+          title={saveAlertModal.title}
+          message={saveAlertModal.message}
+          primaryLabel="Aceptar"
+          onPrimaryPress={
+            saveAlertModal.onConfirm || (() => setSaveAlertModal(null))
+          }
+          onClose={() => setSaveAlertModal(null)}
+        />
       )}
     </KeyboardAvoidingView>
   );

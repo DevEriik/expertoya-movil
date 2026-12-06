@@ -1,3 +1,4 @@
+import AppAlertModal from "@/components/AppAlertModal";
 import { Ionicons } from "@/components/ui/VectorIcons";
 import UserAvatar from "@/components/UserAvatar";
 import { useAccessibility } from "@/context/AccessibilityContext";
@@ -851,6 +852,12 @@ export const ActiveConversation: React.FC<Props> = ({
   const nearBottomRef = useRef(true);
   const previousLatestMessageIdRef = useRef<string | null>(null);
   const textInputRef = useRef<TextInput>(null);
+  const [securityAlert, setSecurityAlert] = useState<{
+    visible: boolean;
+    title: string;
+    message: string;
+    pendingText: string;
+  } | null>(null);
   const { voiceDictation, scaleFont } = useAccessibility();
   const { usuario, token } = useAuth();
 
@@ -1598,18 +1605,12 @@ export const ActiveConversation: React.FC<Props> = ({
 
     const riesgo = analizarSeguridadMensaje(inputText);
     if (riesgo.esRiesgoso) {
-      Alert.alert(
-        `⚠️ ${riesgo.titulo}`,
-        `${riesgo.mensaje}\n\n${riesgo.consejo}\n\n¿Deseas enviar el mensaje de todos modos? Recuerda que los acuerdos y pagos fuera de ExpertoYa pierden la Garantía de Pago Protegido (Escrow).`,
-        [
-          { text: "Modificar Mensaje", style: "cancel" },
-          {
-            text: "Enviar de todos modos",
-            style: "destructive",
-            onPress: () => ejecutarEnvio(inputText.trim()),
-          },
-        ],
-      );
+      setSecurityAlert({
+        visible: true,
+        title: riesgo.titulo,
+        message: `${riesgo.mensaje}\n\n${riesgo.consejo}\n\n¿Deseas enviar el mensaje de todos modos? Recuerda que los acuerdos y pagos fuera de ExpertoYa pierden la Garantía de Pago Protegido (Escrow).`,
+        pendingText: inputText.trim(),
+      });
       return;
     }
 
@@ -2881,6 +2882,25 @@ export const ActiveConversation: React.FC<Props> = ({
         targetUser={otherPerson}
         onCancel={cancelarLlamadaSaliente}
       />
+
+      {securityAlert && (
+        <AppAlertModal
+          visible={securityAlert.visible}
+          variant="warning"
+          icon="shield-checkmark-outline"
+          title={securityAlert.title}
+          message={securityAlert.message}
+          secondaryLabel="Modificar Mensaje"
+          onSecondaryPress={() => setSecurityAlert(null)}
+          primaryLabel="Enviar de todos modos"
+          onPrimaryPress={() => {
+            const textToSend = securityAlert.pendingText;
+            setSecurityAlert(null);
+            ejecutarEnvio(textToSend);
+          }}
+          onClose={() => setSecurityAlert(null)}
+        />
+      )}
 
       {/* Menú de Seguridad y Opciones */}
       <Modal

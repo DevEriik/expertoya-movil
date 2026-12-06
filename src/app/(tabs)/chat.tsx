@@ -27,6 +27,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   BackHandler,
   DeviceEventEmitter,
+  Platform,
   StyleSheet,
   View,
 } from "react-native";
@@ -518,7 +519,7 @@ export default function ChatScreen() {
   }, [router]);
 
   useEffect(() => {
-    if (!activeChatId) return;
+    if (!activeChatId || Platform.OS === "web") return;
     const subscription = BackHandler.addEventListener(
       "hardwareBackPress",
       () => {

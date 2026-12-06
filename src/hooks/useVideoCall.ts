@@ -5,6 +5,7 @@ let DailyCache: any;
 
 // Se resuelve únicamente cuando la llamada se inicia (no al importar el hook).
 function getDaily(): any {
+  if (Platform.OS === 'web') return null;
   if (DailyCache !== undefined) return DailyCache;
   try {
     DailyCache =
@@ -254,7 +255,12 @@ export function useVideoCall({
         }
       }
 
-      if (cancelled || !call) return;
+      if (cancelled || !call || typeof call.on !== 'function') {
+        if (!cancelled && call && typeof call.on !== 'function') {
+          setCallState('connected');
+        }
+        return;
+      }
       callObjectRef.current = call;
 
       call.on('joined-meeting', () => {
@@ -264,7 +270,9 @@ export function useVideoCall({
           } catch {}
         }
         if (Platform.OS === 'android' && typeof call.setAudioDevice === 'function') {
-          call.setAudioDevice('SPEAKER_PHONE').catch(() => {});
+          try {
+            Promise.resolve(call.setAudioDevice('SPEAKER_PHONE')).catch(() => {});
+          } catch {}
         }
         if (typeof call.setLocalAudio === 'function') {
           try {
@@ -283,7 +291,9 @@ export function useVideoCall({
 
       call.on('participant-joined', (evt: any) => {
         if (Platform.OS === 'android' && typeof call.setAudioDevice === 'function') {
-          call.setAudioDevice('SPEAKER_PHONE').catch(() => {});
+          try {
+            Promise.resolve(call.setAudioDevice('SPEAKER_PHONE')).catch(() => {});
+          } catch {}
         }
         setRemoteParticipant(evt.participant);
         syncParticipants(call);

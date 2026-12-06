@@ -1,3 +1,4 @@
+import AppAlertModal from "@/components/AppAlertModal";
 import { useAccessibility } from "@/context/AccessibilityContext";
 import { useTheme } from "@/hooks/use-theme";
 import { useDiagnosticoIA } from "@/hooks/useDiagnosticoIA";
@@ -29,6 +30,8 @@ export function HeroIA() {
     seleccionarDeGaleria,
     quitarFoto,
     enviarConsulta,
+    alertState,
+    dismissAlert,
   } = useDiagnosticoIA();
 
   return (
@@ -261,6 +264,21 @@ export function HeroIA() {
 
       {/* Renderizado de Resultados Modularizado */}
       <ResultadosIA oficios={oficios} isLoading={isLoading} />
+
+      {alertState && (
+        <AppAlertModal
+          visible={alertState.visible}
+          variant={alertState.variant}
+          icon={alertState.icon}
+          title={alertState.title}
+          message={alertState.message}
+          primaryLabel={alertState.primaryLabel}
+          onPrimaryPress={alertState.onPrimaryPress || dismissAlert}
+          secondaryLabel={alertState.secondaryLabel}
+          onSecondaryPress={alertState.onSecondaryPress}
+          onClose={dismissAlert}
+        />
+      )}
     </View>
   );
 }
