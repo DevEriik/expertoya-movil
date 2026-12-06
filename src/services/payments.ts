@@ -232,6 +232,10 @@ const normalizeEscrowSummary = (raw: unknown): EscrowSummary => {
   const resumen = isRecord(root.resumen) ? root.resumen : null;
   const payload = data ?? resumen ?? root;
 
+  const tieneItems =
+    Array.isArray(payload.items) ||
+    Array.isArray(payload.pagos) ||
+    Array.isArray(root.items);
   const itemsRaw = Array.isArray(payload.items)
     ? payload.items
     : Array.isArray(payload.pagos)
@@ -253,6 +257,12 @@ const normalizeEscrowSummary = (raw: unknown): EscrowSummary => {
         : isRecord(root.totals)
           ? root.totals
           : null;
+
+  // Si el backend cambia el contrato, preferimos mostrar el estado de error
+  // con reintento antes que un saldo vacío que parezca real.
+  if (!tieneItems && !totalesRaw) {
+    throw new Error("El resumen de pagos no tiene el formato esperado.");
+  }
 
   return {
     ok: payload.ok !== false,
