@@ -1,9 +1,9 @@
+import { Ionicons } from "@/components/ui/VectorIcons";
 import { useAccessibility } from "@/context/AccessibilityContext";
 import { useAuth } from "@/context/AuthContext";
 import { useTheme } from "@/hooks/use-theme";
+import { useRouter } from "@/navigation/routerCompat";
 import { getRoleLabel, isAdmin } from "@/utils/roles";
-import { Ionicons } from '@/components/ui/VectorIcons';
-import { useRouter } from '@/navigation/routerCompat';
 import { useState } from "react";
 import {
   ActivityIndicator,
@@ -89,6 +89,70 @@ export default function SettingsScreen() {
       <View
         style={[styles.card, { backgroundColor: colors.backgroundElement }]}
       >
+        {/* Panel de Administración — SOLO si es ADMIN */}
+        {admin && (
+          <>
+            <TouchableOpacity
+              style={[
+                styles.listItem,
+                {
+                  backgroundColor: isDark
+                    ? "rgba(255, 183, 77, 0.08)"
+                    : "rgba(255, 140, 0, 0.06)",
+                },
+              ]}
+              onPress={() => router.push("/admin-panel" as any)}
+            >
+              <View
+                style={[
+                  styles.iconContainer,
+                  {
+                    backgroundColor: isDark
+                      ? "rgba(255, 183, 77, 0.18)"
+                      : "rgba(255, 140, 0, 0.14)",
+                  },
+                ]}
+              >
+                <Ionicons
+                  name="shield-checkmark"
+                  size={24}
+                  color={isDark ? "#FFB74D" : "#FF8C00"}
+                />
+              </View>
+              <View style={styles.itemTextContainer}>
+                <Text
+                  style={[
+                    styles.itemTitle,
+                    { color: isDark ? "#FFB74D" : "#FF8C00" },
+                  ]}
+                >
+                  Panel de Administración
+                </Text>
+                <Text
+                  style={[
+                    styles.itemSubtitle,
+                    { color: isDark ? "#A0AAB2" : "#8A92A6" },
+                  ]}
+                >
+                  Aprobar profesionales y resolver disputas
+                </Text>
+              </View>
+              <Ionicons
+                name="chevron-forward"
+                size={20}
+                color={isDark ? "#FFB74D" : "#FF8C00"}
+              />
+            </TouchableOpacity>
+
+            <View
+              style={[
+                styles.divider,
+                { backgroundColor: isDark ? "#333" : "#F0F0F0" },
+              ]}
+            />
+          </>
+        )}
+
         {/* Account Details */}
         <TouchableOpacity
           style={styles.listItem}
