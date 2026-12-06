@@ -8,6 +8,7 @@ interface Handlers {
   onContador?: (pendientes: number) => void;
   onCambio?: () => void;
   onCambioCliente?: () => void;
+  onPago?: () => void;
   onEstado?: (estado: SolicitudesRealtimeEstado) => void;
   /** Evita abrir el socket cuando la pantalla no lo necesita. */
   enabled?: boolean;
@@ -23,11 +24,24 @@ export const useSolicitudesRealtime = ({
   onContador,
   onCambio,
   onCambioCliente,
+  onPago,
   onEstado,
   enabled = true,
 }: Handlers) => {
-  const handlers = useRef({ onContador, onCambio, onCambioCliente, onEstado });
-  handlers.current = { onContador, onCambio, onCambioCliente, onEstado };
+  const handlers = useRef({
+    onContador,
+    onCambio,
+    onCambioCliente,
+    onPago,
+    onEstado,
+  });
+  handlers.current = {
+    onContador,
+    onCambio,
+    onCambioCliente,
+    onPago,
+    onEstado,
+  };
 
   useEffect(() => {
     if (!enabled) return;
@@ -36,6 +50,7 @@ export const useSolicitudesRealtime = ({
       onContador: (pendientes) => handlers.current.onContador?.(pendientes),
       onCambio: () => handlers.current.onCambio?.(),
       onCambioCliente: () => handlers.current.onCambioCliente?.(),
+      onPago: () => handlers.current.onPago?.(),
       onEstado: (estado) => handlers.current.onEstado?.(estado),
     });
   }, [enabled]);
