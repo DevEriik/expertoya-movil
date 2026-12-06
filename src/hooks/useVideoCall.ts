@@ -266,7 +266,20 @@ export function useVideoCall({
       call.on('joined-meeting', () => {
         if (Platform.OS !== 'web' && typeof call.setNativeInCallAudioMode === 'function') {
           try {
-            call.setNativeInCallAudioMode('video');
+            const currentMode =
+              typeof call.nativeInCallAudioMode === 'function'
+                ? call.nativeInCallAudioMode()
+                : null;
+            if (currentMode !== 'video') {
+              call.setNativeInCallAudioMode('video');
+            }
+          } catch {}
+        }
+        if (typeof call.updateSendSettings === 'function') {
+          try {
+            Promise.resolve(
+              call.updateSendSettings({ video: { maxQuality: 'medium' } }),
+            ).catch(() => {});
           } catch {}
         }
         if (typeof call.setLocalAudio === 'function') {
