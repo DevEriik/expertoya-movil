@@ -190,7 +190,10 @@ export const useDiagnosticoIA = () => {
           variant: "warning",
           icon: "sparkles-outline",
           title: "Diagnóstico IA",
-          message: data?.error || "No pudimos procesar la solicitud.",
+          message:
+            data?.error ||
+            data?.message ||
+            `No pudimos procesar la solicitud (código ${status}).`,
           primaryLabel: "Entendido",
           onPrimaryPress: dismissAlert,
         });
