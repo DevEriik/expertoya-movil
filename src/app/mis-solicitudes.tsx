@@ -5,10 +5,11 @@ import { apiClient } from "@/utils/api";
 import type { DisputaData } from "@/utils/disputasApi";
 import { Ionicons } from '@/components/ui/VectorIcons';
 import { useRouter } from '@/navigation/routerCompat';
-import { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
+  Platform,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -60,6 +61,242 @@ interface SolicitudEnviada {
   } | null;
 }
 
+type ThemeColors = ReturnType<typeof useTheme>;
+
+function getStatusBadge(estado: string) {
+  switch (estado) {
+    case "FINALIZADO":
+    case "FINALIZADA":
+      return {
+        text: "Finalizada",
+        color: "#00BFA5",
+        icon: "checkmark-done-circle-outline",
+      };
+    case "PENDIENTE":
+      return {
+        text: "Pendiente (Esperando respuesta)",
+        color: "#FBBF24",
+        icon: "time-outline",
+      };
+    case "ACEPTADO":
+      return {
+        text: "Aceptada",
+        color: "#34D399",
+        icon: "checkmark-circle-outline",
+      };
+    case "EN_CURSO":
+      return {
+        text: "En curso",
+        color: "#38BDF8",
+        icon: "construct-outline",
+      };
+    case "RECHAZADO":
+      return {
+        text: "Rechazada",
+        color: "#F87171",
+        icon: "close-circle-outline",
+      };
+    case "CANCELADA_AUTO":
+      return {
+        text: "Expirada (+48h sin respuesta)",
+        color: "#9CA3AF",
+        icon: "alert-circle-outline",
+      };
+    case "DISPUTA":
+      return {
+        text: "En disputa · Pago congelado",
+        color: "#EF4444",
+        icon: "shield-half-outline",
+      };
+    default:
+      return { text: estado, color: "#9CA3AF", icon: "help-outline" };
+  }
+}
+
+function formatearFecha(fechaIso: string) {
+  if (!fechaIso) return "Fecha no especificada";
+  const date = new Date(fechaIso);
+  const dia = String(date.getDate()).padStart(2, "0");
+  const mes = String(date.getMonth() + 1).padStart(2, "0");
+  const anio = date.getFullYear();
+  return `${dia}/${mes}/${anio}`;
+}
+
+interface SolicitudCardProps {
+  solicitud: SolicitudEnviada;
+  colors: ThemeColors;
+  onCalificar: (solicitud: SolicitudEnviada) => void;
+  onGestionarPago: (solicitud: SolicitudEnviada) => void;
+  onIniciarReclamo: (solicitud: SolicitudEnviada) => void;
+}
+
+const SolicitudCard = React.memo(function SolicitudCard({
+  solicitud: item,
+  colors,
+  onCalificar,
+  onGestionarPago,
+  onIniciarReclamo,
+}: SolicitudCardProps) {
+  const badge = getStatusBadge(item.estado);
+  const nombrePro = item.profesional?.usuario
+    ? `${item.profesional.usuario.nombre} ${item.profesional.usuario.apellido}`
+    : "Profesional";
+
+  return (
+    <View
+      style={[
+        styles.card,
+        {
+          backgroundColor: colors.backgroundElement,
+          borderColor: colors.backgroundSelected,
+        },
+      ]}
+    >
+      <View style={styles.cardHeader}>
+        <Text style={[styles.proName, { color: colors.text }]}>
+          {nombrePro}
+        </Text>
+        <View
+          style={[
+            styles.badgeContainer,
+            { backgroundColor: badge.color + "20" },
+          ]}
+        >
+          <Ionicons
+            name={badge.icon as any}
+            size={14}
+            color={badge.color}
+            style={{ marginRight: 4 }}
+          />
+          <Text style={[styles.badgeText, { color: badge.color }]}>
+            {badge.text}
+          </Text>
+        </View>
+      </View>
+
+      <View style={styles.detailRow}>
+        <Ionicons name="calendar-outline" size={14} color="#FFB74D" />
+        <Text style={[styles.detailText, { color: colors.textSecondary }]}>
+          Fecha: {formatearFecha(item.fechaTentativa)}
+        </Text>
+      </View>
+
+      <View style={styles.detailRow}>
+        <Ionicons name="time-outline" size={14} color="#FFB74D" />
+        <Text style={[styles.detailText, { color: colors.textSecondary }]}>
+          Franja: {item.franjaHoraria}
+        </Text>
+      </View>
+
+      <Text
+        style={[
+          styles.descripcion,
+          { color: colors.text, backgroundColor: colors.background },
+        ]}
+      >
+        "{item.descripcion}"
+      </Text>
+
+      {(() => {
+        const esFinalizada =
+          item.estado === "FINALIZADO" || item.estado === "FINALIZADA";
+        const esLiberada = item.pagoLiberado !== false;
+
+        if (!esFinalizada || !esLiberada) return null;
+
+        if (item.resena) {
+          return (
+            <View style={styles.badgeCalificadoContainer}>
+              <View style={styles.badgeCalificado}>
+                <Ionicons name="star" size={14} color="#F59E0B" />
+                <Text style={styles.badgeCalificadoText}>
+                  Calificado ⭐ {item.resena.calificacion}/5
+                </Text>
+              </View>
+              <Text style={styles.fechaResenaText}>
+                {item.resena.createdAt
+                  ? formatearFecha(item.resena.createdAt)
+                  : ""}
+              </Text>
+            </View>
+          );
+        }
+
+        return (
+          <TouchableOpacity
+            style={styles.calificarBtn}
+            onPress={() => onCalificar(item)}
+            activeOpacity={0.85}
+            accessibilityRole="button"
+            accessibilityLabel="Calificar servicio"
+          >
+            <Ionicons name="star" size={16} color="#FFFFFF" />
+            <Text style={styles.calificarBtnText}>Calificar servicio</Text>
+          </TouchableOpacity>
+        );
+      })()}
+      {(item.estado === "ACEPTADO" || item.estado === "EN_CURSO") && (
+        <TouchableOpacity
+          style={[styles.payButton, { borderColor: colors.primary }]}
+          onPress={() => onGestionarPago(item)}
+          accessibilityRole="button"
+          accessibilityLabel="Gestionar el pago de esta solicitud"
+        >
+          <Ionicons name="card-outline" size={18} color={colors.primary} />
+          <Text style={[styles.payButtonText, { color: colors.primary }]}>
+            Gestionar pago
+          </Text>
+        </TouchableOpacity>
+      )}
+
+      {(() => {
+        const ultimoPago = item.pagos?.[0];
+        const enDisputa =
+          item.estado === "DISPUTA" ||
+          ultimoPago?.estado_pago === "EN_DISPUTA";
+        const puedeReclamar =
+          !enDisputa && ultimoPago?.estado_pago === "RETENIDO";
+
+        if (enDisputa) {
+          return (
+            <View style={styles.disputaBanner}>
+              <Ionicons
+                name="lock-closed-outline"
+                size={16}
+                color="#FCA5A5"
+              />
+              <Text style={styles.disputaBannerText}>
+                Transacción congelada por reclamo. Soporte está revisando el
+                caso.
+              </Text>
+            </View>
+          );
+        }
+
+        if (puedeReclamar) {
+          return (
+            <TouchableOpacity
+              style={styles.reclamoBtn}
+              onPress={() => onIniciarReclamo(item)}
+              accessibilityRole="button"
+              accessibilityLabel="Iniciar reclamo sobre este servicio"
+            >
+              <Ionicons
+                name="shield-half-outline"
+                size={16}
+                color="#FCA5A5"
+              />
+              <Text style={styles.reclamoBtnText}>Iniciar reclamo</Text>
+            </TouchableOpacity>
+          );
+        }
+
+        return null;
+      })()}
+    </View>
+  );
+});
+
 export default function MisSolicitudesScreen() {
   const colors = useTheme();
   const router = useRouter();
@@ -91,228 +328,39 @@ export default function MisSolicitudesScreen() {
     fetchSolicitudes();
   }, []);
 
-  const getStatusBadge = (estado: string) => {
-    switch (estado) {
-      case "FINALIZADO":
-      case "FINALIZADA":
-        return {
-          text: "Finalizada",
-          color: "#00BFA5",
-          icon: "checkmark-done-circle-outline",
-        };
-      case "PENDIENTE":
-        return {
-          text: "Pendiente (Esperando respuesta)",
-          color: "#FBBF24",
-          icon: "time-outline",
-        };
-      case "ACEPTADO":
-        return {
-          text: "Aceptada",
-          color: "#34D399",
-          icon: "checkmark-circle-outline",
-        };
-      case "EN_CURSO":
-        return {
-          text: "En curso",
-          color: "#38BDF8",
-          icon: "construct-outline",
-        };
-      case "RECHAZADO":
-        return {
-          text: "Rechazada",
-          color: "#F87171",
-          icon: "close-circle-outline",
-        };
-      case "CANCELADA_AUTO":
-        return {
-          text: "Expirada (+48h sin respuesta)",
-          color: "#9CA3AF",
-          icon: "alert-circle-outline",
-        };
-      case "DISPUTA":
-        return {
-          text: "En disputa · Pago congelado",
-          color: "#EF4444",
-          icon: "shield-half-outline",
-        };
-      default:
-        return { text: estado, color: "#9CA3AF", icon: "help-outline" };
-    }
-  };
+  const handleCalificar = useCallback((solicitud: SolicitudEnviada) => {
+    setSelectedSolicitud(solicitud);
+    setShowReviewModal(true);
+  }, []);
 
-  const formatearFecha = (fechaIso: string) => {
-    if (!fechaIso) return "Fecha no especificada";
-    const date = new Date(fechaIso);
-    const dia = String(date.getDate()).padStart(2, "0");
-    const mes = String(date.getMonth() + 1).padStart(2, "0");
-    const anio = date.getFullYear();
-    return `${dia}/${mes}/${anio}`;
-  };
+  const handleGestionarPago = useCallback(
+    (solicitud: SolicitudEnviada) => {
+      router.push(`/pagos/${solicitud._id}`);
+    },
+    [router],
+  );
 
-  const renderItem = ({ item }: { item: SolicitudEnviada }) => {
-    const badge = getStatusBadge(item.estado);
-    const nombrePro = item.profesional?.usuario
-      ? `${item.profesional.usuario.nombre} ${item.profesional.usuario.apellido}`
-      : "Profesional";
+  const handleIniciarReclamo = useCallback((solicitud: SolicitudEnviada) => {
+    setSolicitudDisputa(solicitud);
+  }, []);
 
-    return (
-      <View
-        style={[
-          styles.card,
-          {
-            backgroundColor: colors.backgroundElement,
-            borderColor: colors.backgroundSelected,
-          },
-        ]}
-      >
-        <View style={styles.cardHeader}>
-          <Text style={[styles.proName, { color: colors.text }]}>
-            {nombrePro}
-          </Text>
-          <View
-            style={[
-              styles.badgeContainer,
-              { backgroundColor: badge.color + "20" },
-            ]}
-          >
-            <Ionicons
-              name={badge.icon as any}
-              size={14}
-              color={badge.color}
-              style={{ marginRight: 4 }}
-            />
-            <Text style={[styles.badgeText, { color: badge.color }]}>
-              {badge.text}
-            </Text>
-          </View>
-        </View>
+  const renderItem = useCallback(
+    ({ item }: { item: SolicitudEnviada }) => (
+      <SolicitudCard
+        solicitud={item}
+        colors={colors}
+        onCalificar={handleCalificar}
+        onGestionarPago={handleGestionarPago}
+        onIniciarReclamo={handleIniciarReclamo}
+      />
+    ),
+    [colors, handleCalificar, handleGestionarPago, handleIniciarReclamo],
+  );
 
-        <View style={styles.detailRow}>
-          <Ionicons name="calendar-outline" size={14} color="#FFB74D" />
-          <Text style={[styles.detailText, { color: colors.textSecondary }]}>
-            Fecha: {formatearFecha(item.fechaTentativa)}
-          </Text>
-        </View>
-
-        <View style={styles.detailRow}>
-          <Ionicons name="time-outline" size={14} color="#FFB74D" />
-          <Text style={[styles.detailText, { color: colors.textSecondary }]}>
-            Franja: {item.franjaHoraria}
-          </Text>
-        </View>
-
-        <Text
-          style={[
-            styles.descripcion,
-            { color: colors.text, backgroundColor: colors.background },
-          ]}
-        >
-          "{item.descripcion}"
-        </Text>
-
-        {(() => {
-          const esFinalizada =
-            item.estado === "FINALIZADO" || item.estado === "FINALIZADA";
-          const esLiberada = item.pagoLiberado !== false;
-
-          if (!esFinalizada || !esLiberada) return null;
-
-          if (item.resena) {
-            return (
-              <View style={styles.badgeCalificadoContainer}>
-                <View style={styles.badgeCalificado}>
-                  <Ionicons name="star" size={14} color="#F59E0B" />
-                  <Text style={styles.badgeCalificadoText}>
-                    Calificado ⭐ {item.resena.calificacion}/5
-                  </Text>
-                </View>
-                <Text style={styles.fechaResenaText}>
-                  {item.resena.createdAt
-                    ? formatearFecha(item.resena.createdAt)
-                    : ""}
-                </Text>
-              </View>
-            );
-          }
-
-          return (
-            <TouchableOpacity
-              style={styles.calificarBtn}
-              onPress={() => {
-                setSelectedSolicitud(item);
-                setShowReviewModal(true);
-              }}
-              activeOpacity={0.85}
-              accessibilityRole="button"
-              accessibilityLabel="Calificar servicio"
-            >
-              <Ionicons name="star" size={16} color="#FFFFFF" />
-              <Text style={styles.calificarBtnText}>Calificar servicio</Text>
-            </TouchableOpacity>
-          );
-        })()}
-        {(item.estado === "ACEPTADO" || item.estado === "EN_CURSO") && (
-          <TouchableOpacity
-            style={[styles.payButton, { borderColor: colors.primary }]}
-            onPress={() => router.push(`/pagos/${item._id}`)}
-            accessibilityRole="button"
-            accessibilityLabel="Gestionar el pago de esta solicitud"
-          >
-            <Ionicons name="card-outline" size={18} color={colors.primary} />
-            <Text style={[styles.payButtonText, { color: colors.primary }]}>
-              Gestionar pago
-            </Text>
-          </TouchableOpacity>
-        )}
-
-        {(() => {
-          const ultimoPago = item.pagos?.[0];
-          const enDisputa =
-            item.estado === "DISPUTA" ||
-            ultimoPago?.estado_pago === "EN_DISPUTA";
-          const puedeReclamar =
-            !enDisputa && ultimoPago?.estado_pago === "RETENIDO";
-
-          if (enDisputa) {
-            return (
-              <View style={styles.disputaBanner}>
-                <Ionicons
-                  name="lock-closed-outline"
-                  size={16}
-                  color="#FCA5A5"
-                />
-                <Text style={styles.disputaBannerText}>
-                  Transacción congelada por reclamo. Soporte está revisando el
-                  caso.
-                </Text>
-              </View>
-            );
-          }
-
-          if (puedeReclamar) {
-            return (
-              <TouchableOpacity
-                style={styles.reclamoBtn}
-                onPress={() => setSolicitudDisputa(item)}
-                accessibilityRole="button"
-                accessibilityLabel="Iniciar reclamo sobre este servicio"
-              >
-                <Ionicons
-                  name="shield-half-outline"
-                  size={16}
-                  color="#FCA5A5"
-                />
-                <Text style={styles.reclamoBtnText}>Iniciar reclamo</Text>
-              </TouchableOpacity>
-            );
-          }
-
-          return null;
-        })()}
-      </View>
-    );
-  };
+  const keyExtractor = useCallback(
+    (item: SolicitudEnviada) => item._id,
+    [],
+  );
 
   if (loading) {
     return (
@@ -375,8 +423,13 @@ export default function MisSolicitudesScreen() {
         <FlatList
           data={solicitudes}
           renderItem={renderItem}
-          keyExtractor={(item) => item._id}
+          keyExtractor={keyExtractor}
           contentContainerStyle={styles.listContent}
+          initialNumToRender={8}
+          maxToRenderPerBatch={8}
+          windowSize={7}
+          updateCellsBatchingPeriod={50}
+          removeClippedSubviews={Platform.OS === "android"}
         />
       )}
 

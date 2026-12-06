@@ -8,7 +8,12 @@ import React, {
 } from "react";
 import { useColorScheme } from "react-native";
 import { AppThemePalette, getThemeColors } from "../constants/theme";
+import {
+  getCachedAccessibilitySettings,
+  saveCachedAccessibilitySettings,
+} from "../utils/accessibilityCache";
 import { getToken, saveToken } from "../utils/secureStore";
+import { withTimeout } from "../utils/withTimeout";
 
 export type TextSize = "Small" | "Medium" | "Large";
 
@@ -36,6 +41,7 @@ export interface AccessibilityContextData {
 }
 
 const STORAGE_KEY = "accessibility_settings";
+const SETTINGS_READ_TIMEOUT_MS = 1_500;
 
 const TEXT_SCALE_MAP: Record<TextSize, number> = {
   Small: 0.85,
@@ -63,30 +69,60 @@ export const AccessibilityProvider: React.FC<{ children: React.ReactNode }> = ({
   useEffect(() => {
     let isMounted = true;
 
+    const applySettings = (parsed: Partial<AccessibilitySettings>) => {
+      if (typeof parsed.isDarkMode === "boolean") {
+        setIsDarkModeState(parsed.isDarkMode);
+      } else {
+        setIsDarkModeState(systemScheme === "dark");
+      }
+      if (typeof parsed.highContrast === "boolean") {
+        setHighContrastState(parsed.highContrast);
+      }
+      if (
+        parsed.textSize === "Small" ||
+        parsed.textSize === "Medium" ||
+        parsed.textSize === "Large"
+      ) {
+        setTextSizeState(parsed.textSize);
+      }
+      if (typeof parsed.voiceDictation === "boolean") {
+        setVoiceDictationState(parsed.voiceDictation);
+      }
+    };
+
     const loadSettings = async () => {
       try {
-        const stored = await getToken(STORAGE_KEY);
-        if (stored && isMounted) {
-          const parsed: Partial<AccessibilitySettings> = JSON.parse(stored);
-          if (typeof parsed.isDarkMode === "boolean") {
-            setIsDarkModeState(parsed.isDarkMode);
-          } else {
-            setIsDarkModeState(systemScheme === "dark");
+        // Caché rápida primero para aplicar el tema antes del primer paint.
+        const cached = await withTimeout(
+          getCachedAccessibilitySettings(),
+          SETTINGS_READ_TIMEOUT_MS,
+          null,
+        );
+
+        let parsed: Partial<AccessibilitySettings> | null = cached;
+
+        // Migración: instalaciones viejas solo tenían Keychain.
+        if (!parsed) {
+          const stored = await withTimeout(
+            getToken(STORAGE_KEY),
+            SETTINGS_READ_TIMEOUT_MS,
+            null,
+          );
+          if (stored) {
+            parsed = JSON.parse(stored) as Partial<AccessibilitySettings>;
+            if (parsed) {
+              void saveCachedAccessibilitySettings(
+                parsed as AccessibilitySettings,
+              );
+            }
           }
-          if (typeof parsed.highContrast === "boolean") {
-            setHighContrastState(parsed.highContrast);
-          }
-          if (
-            parsed.textSize === "Small" ||
-            parsed.textSize === "Medium" ||
-            parsed.textSize === "Large"
-          ) {
-            setTextSizeState(parsed.textSize);
-          }
-          if (typeof parsed.voiceDictation === "boolean") {
-            setVoiceDictationState(parsed.voiceDictation);
-          }
-        } else if (isMounted) {
+        }
+
+        if (!isMounted) return;
+
+        if (parsed) {
+          applySettings(parsed);
+        } else {
           setIsDarkModeState(systemScheme === "dark");
         }
       } catch (error) {
@@ -108,7 +144,10 @@ export const AccessibilityProvider: React.FC<{ children: React.ReactNode }> = ({
   const persistSettings = useCallback(
     async (newSettings: AccessibilitySettings) => {
       try {
-        await saveToken(STORAGE_KEY, JSON.stringify(newSettings));
+        await Promise.all([
+          saveCachedAccessibilitySettings(newSettings),
+          saveToken(STORAGE_KEY, JSON.stringify(newSettings)),
+        ]);
       } catch (error) {
         console.error("Error al guardar accesibilidad:", error);
       }

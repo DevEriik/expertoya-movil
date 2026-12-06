@@ -1,19 +1,35 @@
 import { Ionicons } from "@/components/ui/VectorIcons";
+import UserAvatar from "@/components/UserAvatar";
 import { useAccessibility } from "@/context/AccessibilityContext";
 import { useAuth } from "@/context/AuthContext";
 import { useChatSocket } from "@/hooks/useChatSocket";
-import { useRouter } from "@/navigation/routerCompat";
+import { useIsFocused, useRouter } from "@/navigation/routerCompat";
 import { apiClient } from "@/utils/api";
+import {
+  getCachedChatSuggestionsSync,
+  readCachedChatSuggestions,
+  writeCachedChatSuggestions,
+} from "@/utils/chatSuggestionsCache";
 import { renderPortal } from "@/utils/portal";
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   ActivityIndicator,
   Alert,
   Animated,
+  AppState,
+  FlatList,
   Image,
   KeyboardAvoidingView,
   Linking,
   Modal,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
   Platform,
   ScrollView,
   StyleSheet,
@@ -29,10 +45,12 @@ import {
   isPropuestaVisita,
   parsePropuestaVisita,
   type ChatSession,
+  type Message,
   type PropuestaVisitaData,
   type UserRole,
 } from "../../types/chat";
 import { analizarSeguridadMensaje } from "../../utils/security";
+import { ChatMessagesErrorState, MessageThreadSkeleton } from "./ChatSkeletons";
 import { IncomingCallModal } from "./IncomingCallModal";
 import { OutgoingCallModal } from "./OutgoingCallModal";
 import { VoiceNotePlayer } from "./VoiceNotePlayer";
@@ -102,6 +120,691 @@ const TypingDots = ({ color = "#FF8C00" }: { color?: string }) => {
   );
 };
 
+type ChatMessageItem = Message;
+
+const INITIAL_VISIBLE_MESSAGES = 40;
+const MESSAGES_PAGE_SIZE = 40;
+// Refresco automático de sugerencias IA: como máximo una vez por minuto.
+const SUGGESTIONS_REFRESH_THROTTLE_MS = 60_000;
+
+const renderStatusTicks = (msg: ChatMessageItem, isCurrentUser: boolean) => {
+  if (!isCurrentUser) return null;
+
+  if (msg.leido || msg.status === "LEIDO") {
+    return (
+      <Ionicons
+        name="checkmark-done"
+        size={15}
+        color="#FFFFFF"
+        style={styles.tickIcon}
+      />
+    );
+  }
+  if (msg.status === "ENTREGADO") {
+    return (
+      <Ionicons
+        name="checkmark-done"
+        size={15}
+        color="#FDE047"
+        style={styles.tickIcon}
+      />
+    );
+  }
+  if (msg.status === "ENVIADO") {
+    return (
+      <Ionicons
+        name="checkmark"
+        size={15}
+        color="#FDE047"
+        style={styles.tickIcon}
+      />
+    );
+  }
+  if (msg.status === "ENVIANDO") {
+    return (
+      <Ionicons
+        name="time-outline"
+        size={13}
+        color="#CBD5E1"
+        style={styles.tickIcon}
+      />
+    );
+  }
+
+  return (
+    <Ionicons
+      name="checkmark-done"
+      size={15}
+      color="#FFFFFF"
+      style={styles.tickIcon}
+    />
+  );
+};
+
+interface ChatMessageRowProps {
+  msg: ChatMessageItem;
+  isDark: boolean;
+  colors: any;
+  avatarUri?: string | null;
+  otherName: string;
+  effectiveRole: UserRole;
+  currentUserId: string;
+  onOpenImage: (uri: string | null) => void;
+  onCoordinarVisita: () => void;
+  onConfirmarVisita: (
+    mensajeId: string,
+    propuesta: PropuestaVisitaData,
+  ) => void;
+  onPedirReprogramacion: (
+    mensajeId: string,
+    propuesta: PropuestaVisitaData,
+  ) => void;
+  onAgregarCalendar: (propuesta: PropuestaVisitaData) => void;
+}
+
+const areMessageRowPropsEqual = (
+  prev: ChatMessageRowProps,
+  next: ChatMessageRowProps,
+) =>
+  prev.msg.id === next.msg.id &&
+  prev.msg.text === next.msg.text &&
+  prev.msg.adjunto_url === next.msg.adjunto_url &&
+  prev.msg.timestamp === next.msg.timestamp &&
+  prev.msg.leido === next.msg.leido &&
+  prev.msg.status === next.msg.status &&
+  prev.isDark === next.isDark &&
+  prev.colors === next.colors &&
+  prev.avatarUri === next.avatarUri &&
+  prev.otherName === next.otherName &&
+  prev.effectiveRole === next.effectiveRole &&
+  prev.currentUserId === next.currentUserId &&
+  prev.onOpenImage === next.onOpenImage &&
+  prev.onCoordinarVisita === next.onCoordinarVisita &&
+  prev.onConfirmarVisita === next.onConfirmarVisita &&
+  prev.onPedirReprogramacion === next.onPedirReprogramacion &&
+  prev.onAgregarCalendar === next.onAgregarCalendar;
+
+const ChatMessageRow = React.memo(function ChatMessageRow({
+  msg,
+  isDark,
+  colors,
+  avatarUri,
+  otherName,
+  effectiveRole,
+  currentUserId,
+  onOpenImage,
+  onCoordinarVisita,
+  onConfirmarVisita,
+  onPedirReprogramacion,
+  onAgregarCalendar,
+}: ChatMessageRowProps) {
+  const handleConfirmarVisita = onConfirmarVisita;
+  const handlePedirReprogramacion = onPedirReprogramacion;
+  const handleAgregarGoogleCalendar = onAgregarCalendar;
+
+              const isCallLog =
+                typeof msg.text === "string" &&
+                msg.text.startsWith("📞 Videollamada");
+              if (isCallLog) {
+                const isFinalizada = msg.text.includes("finalizada");
+                return (
+                  <View key={msg.id} style={styles.callSummaryRow}>
+                    <View
+                      style={[
+                        styles.callSummaryBadge,
+                        {
+                          backgroundColor: isDark
+                            ? "rgba(30, 41, 59, 0.9)"
+                            : "#F1F5F9",
+                          borderColor: isFinalizada
+                            ? "rgba(0, 191, 165, 0.4)"
+                            : "rgba(255, 140, 0, 0.35)",
+                        },
+                      ]}
+                    >
+                      <View
+                        style={[
+                          styles.callSummaryIconCircle,
+                          {
+                            backgroundColor: isFinalizada
+                              ? "#00BFA5"
+                              : "#FF8C00",
+                          },
+                        ]}
+                      >
+                        <Ionicons
+                          name={isFinalizada ? "videocam" : "videocam-off"}
+                          size={15}
+                          color="#FFFFFF"
+                        />
+                      </View>
+                      <View style={{ flexShrink: 1 }}>
+                        <Text
+                          style={[
+                            styles.callSummaryTitle,
+                            { color: isDark ? "#F1F5F9" : "#1E293B" },
+                          ]}
+                        >
+                          {isFinalizada
+                            ? "Videollamada de Diagnóstico"
+                            : "Videollamada"}
+                        </Text>
+                        <Text style={styles.callSummarySubtitle}>
+                          {msg.text.replace("📞 Videollamada ", "")}
+                        </Text>
+                        {isFinalizada && effectiveRole === "PROFESIONAL" && (
+                          <TouchableOpacity
+                            style={styles.callToActionBtn}
+                            onPress={onCoordinarVisita}
+                            activeOpacity={0.8}
+                          >
+                            <Ionicons
+                              name="calendar"
+                              size={13}
+                              color="#FFFFFF"
+                            />
+                            <Text style={styles.callToActionText}>
+                              Coordinar Visita Técnica
+                            </Text>
+                          </TouchableOpacity>
+                        )}
+                      </View>
+                      <Text style={styles.callSummaryTime}>
+                        {msg.timestamp}
+                      </Text>
+                    </View>
+                  </View>
+                );
+              }
+              const isCurrentUser = msg.senderId === currentUserId;
+
+              return (
+                <View
+                  key={msg.id}
+                  style={[
+                    styles.messageRow,
+                    isCurrentUser
+                      ? styles.messageRowRight
+                      : styles.messageRowLeft,
+                  ]}
+                >
+                  {!isCurrentUser && (
+                    <UserAvatar
+                      uri={avatarUri}
+                      name={otherName}
+                      size={30}
+                      style={styles.bubbleAvatar}
+                    />
+                  )}
+
+                  {isPropuestaVisita(msg.text) ? (
+                    (() => {
+                      const propuesta = parsePropuestaVisita(msg.text);
+                      if (!propuesta) return null;
+                      return (
+                        <View
+                          style={[
+                            styles.propuestaCard,
+                            {
+                              backgroundColor: isDark ? "#1E293B" : "#FFFFFF",
+                              borderColor: "#F59E0B",
+                            },
+                          ]}
+                        >
+                          <View style={styles.propuestaCardHeader}>
+                            <View style={styles.propuestaIconCircle}>
+                              <Ionicons
+                                name="calendar"
+                                size={18}
+                                color="#FF8C00"
+                              />
+                            </View>
+                            <View style={{ flex: 1 }}>
+                              <Text
+                                style={[
+                                  styles.propuestaTitle,
+                                  { color: "#FF8C00" },
+                                ]}
+                              >
+                                Visita Técnica & Presupuesto
+                              </Text>
+                              <Text style={styles.propuestaSubtitle}>
+                                {isCurrentUser
+                                  ? "Propuesta enviada por ti"
+                                  : `Propuesta de ${otherName}`}
+                              </Text>
+                            </View>
+                            <View
+                              style={[
+                                styles.propuestaBadge,
+                                propuesta.estado === "ACEPTADA"
+                                  ? styles.propuestaBadgeAceptada
+                                  : propuesta.estado === "REPROGRAMAR"
+                                    ? styles.propuestaBadgeReprogramar
+                                    : styles.propuestaBadgePendiente,
+                              ]}
+                            >
+                              <Text
+                                style={[
+                                  styles.propuestaBadgeText,
+                                  propuesta.estado === "ACEPTADA"
+                                    ? styles.propuestaBadgeTextAceptada
+                                    : propuesta.estado === "REPROGRAMAR"
+                                      ? styles.propuestaBadgeTextReprogramar
+                                      : styles.propuestaBadgeTextPendiente,
+                                ]}
+                              >
+                                {propuesta.estado === "ACEPTADA"
+                                  ? "Confirmada"
+                                  : propuesta.estado === "REPROGRAMAR"
+                                    ? "Reprogramar"
+                                    : "Pendiente"}
+                              </Text>
+                            </View>
+                          </View>
+
+                          <View style={styles.propuestaGrid}>
+                            <View
+                              style={[
+                                styles.propuestaGridItem,
+                                {
+                                  backgroundColor: isDark
+                                    ? "#111827"
+                                    : "#F8FAFC",
+                                },
+                              ]}
+                            >
+                              <Ionicons
+                                name="calendar-outline"
+                                size={15}
+                                color="#FF8C00"
+                              />
+                              <View>
+                                <Text style={styles.propuestaLabel}>Fecha</Text>
+                                <Text
+                                  style={[
+                                    styles.propuestaVal,
+                                    { color: colors.text },
+                                  ]}
+                                >
+                                  {propuesta.fecha}
+                                </Text>
+                              </View>
+                            </View>
+
+                            <View
+                              style={[
+                                styles.propuestaGridItem,
+                                {
+                                  backgroundColor: isDark
+                                    ? "#111827"
+                                    : "#F8FAFC",
+                                },
+                              ]}
+                            >
+                              <Ionicons
+                                name="time-outline"
+                                size={15}
+                                color="#FF8C00"
+                              />
+                              <View>
+                                <Text style={styles.propuestaLabel}>
+                                  Horario
+                                </Text>
+                                <Text
+                                  style={[
+                                    styles.propuestaVal,
+                                    { color: colors.text },
+                                  ]}
+                                >
+                                  {propuesta.hora}
+                                </Text>
+                              </View>
+                            </View>
+
+                            <View
+                              style={[
+                                styles.propuestaGridItem,
+                                {
+                                  backgroundColor: isDark
+                                    ? "#111827"
+                                    : "#F8FAFC",
+                                },
+                              ]}
+                            >
+                              <Ionicons
+                                name="cash-outline"
+                                size={15}
+                                color="#10B981"
+                              />
+                              <View>
+                                <Text style={styles.propuestaLabel}>
+                                  Presupuesto Est.
+                                </Text>
+                                <Text
+                                  style={[
+                                    styles.propuestaVal,
+                                    { color: "#10B981", fontWeight: "700" },
+                                  ]}
+                                >
+                                  {propuesta.presupuesto || "A convenir"}
+                                </Text>
+                              </View>
+                            </View>
+
+                            <View
+                              style={[
+                                styles.propuestaGridItem,
+                                {
+                                  backgroundColor: isDark
+                                    ? "#111827"
+                                    : "#F8FAFC",
+                                },
+                              ]}
+                            >
+                              <Ionicons
+                                name="construct-outline"
+                                size={15}
+                                color="#283593"
+                              />
+                              <View style={{ flex: 1 }}>
+                                <Text style={styles.propuestaLabel}>
+                                  Herramientas / Insumos
+                                </Text>
+                                <Text
+                                  style={[
+                                    styles.propuestaVal,
+                                    { color: colors.text },
+                                  ]}
+                                  numberOfLines={1}
+                                >
+                                  {propuesta.materiales ||
+                                    "Herramientas estándar"}
+                                </Text>
+                              </View>
+                            </View>
+                          </View>
+
+                          {Boolean(propuesta.nota) && (
+                            <View style={styles.propuestaNotaBox}>
+                              <Text style={styles.propuestaNotaTitle}>
+                                Observaciones:
+                              </Text>
+                              <Text
+                                style={[
+                                  styles.propuestaNotaText,
+                                  { color: colors.text },
+                                ]}
+                              >
+                                {propuesta.nota}
+                              </Text>
+                            </View>
+                          )}
+
+                          {propuesta.estado === "PENDIENTE" ? (
+                            !isCurrentUser ? (
+                              <View style={styles.propuestaActionsRow}>
+                                <TouchableOpacity
+                                  style={styles.propuestaAcceptBtn}
+                                  onPress={() =>
+                                    handleConfirmarVisita(msg.id, propuesta)
+                                  }
+                                >
+                                  <Ionicons
+                                    name="checkmark-circle"
+                                    size={16}
+                                    color="#FFFFFF"
+                                  />
+                                  <Text style={styles.propuestaAcceptBtnText}>
+                                    Aceptar y Confirmar
+                                  </Text>
+                                </TouchableOpacity>
+
+                                <TouchableOpacity
+                                  style={styles.propuestaReprogramBtn}
+                                  onPress={() =>
+                                    handlePedirReprogramacion(msg.id, propuesta)
+                                  }
+                                >
+                                  <Text
+                                    style={styles.propuestaReprogramBtnText}
+                                  >
+                                    Pedir Cambio
+                                  </Text>
+                                </TouchableOpacity>
+                              </View>
+                            ) : (
+                              <Text style={styles.propuestaWaitText}>
+                                Esperando respuesta de {otherName}...
+                              </Text>
+                            )
+                          ) : propuesta.estado === "ACEPTADA" ? (
+                            <View style={styles.propuestaConfirmedContainer}>
+                              <View style={styles.propuestaConfirmedBanner}>
+                                <Ionicons
+                                  name="checkmark-done"
+                                  size={16}
+                                  color="#10B981"
+                                />
+                                <Text style={styles.propuestaConfirmedText}>
+                                  Visita confirmada por ambas partes
+                                </Text>
+                              </View>
+                              <TouchableOpacity
+                                style={styles.googleCalendarBtn}
+                                onPress={() =>
+                                  handleAgregarGoogleCalendar(propuesta)
+                                }
+                                activeOpacity={0.8}
+                              >
+                                <Ionicons
+                                  name="calendar"
+                                  size={15}
+                                  color="#FF8C00"
+                                />
+                                <Text style={styles.googleCalendarBtnText}>
+                                  Agregar a Google Calendar
+                                </Text>
+                              </TouchableOpacity>
+                            </View>
+                          ) : (
+                            <View style={styles.propuestaReprogramBanner}>
+                              <Ionicons
+                                name="refresh"
+                                size={16}
+                                color="#3B82F6"
+                              />
+                              <Text style={styles.propuestaReprogramText}>
+                                Reprogramación solicitada en la conversación
+                              </Text>
+                            </View>
+                          )}
+
+                          <View style={styles.bubbleFooter}>
+                            <Text
+                              style={[
+                                styles.timeText,
+                                { color: colors.textSecondary },
+                              ]}
+                            >
+                              {msg.timestamp}
+                            </Text>
+                            {isCurrentUser && (
+                              <Ionicons
+                                name={
+                                  msg.status === "LEIDO" || msg.leido
+                                    ? "checkmark-done"
+                                    : msg.status === "ENTREGADO"
+                                      ? "checkmark-done-outline"
+                                      : "checkmark-outline"
+                                }
+                                size={14}
+                                color={
+                                  msg.status === "LEIDO" || msg.leido
+                                    ? "#FF8C00"
+                                    : "#94A3B8"
+                                }
+                                style={styles.tickIcon}
+                              />
+                            )}
+                          </View>
+                        </View>
+                      );
+                    })()
+                  ) : (
+                    <View
+                      style={[
+                        styles.bubble,
+                        isCurrentUser
+                          ? styles.bubbleUser
+                          : [
+                              styles.bubbleOther,
+                              {
+                                backgroundColor: colors.backgroundElement,
+                                borderColor: isDark ? "#374151" : "#F1F5F9",
+                              },
+                            ],
+                      ]}
+                    >
+                      {isAudioAttachment(msg.adjunto_url, msg.text) ? (
+                        <VoiceNotePlayer
+                          audioUrl={msg.adjunto_url || ""}
+                          isCurrentUser={isCurrentUser}
+                          isDark={isDark}
+                        />
+                      ) : Boolean(msg.adjunto_url) ? (
+                        <TouchableOpacity
+                          activeOpacity={0.85}
+                          onPress={() => onOpenImage(msg.adjunto_url || null)}
+                          {...(Platform.OS === "web"
+                            ? {
+                                onClick: (e: any) => {
+                                  e?.stopPropagation?.();
+                                  onOpenImage(msg.adjunto_url || null);
+                                },
+                              }
+                            : {})}
+                          style={styles.attachedImageContainer}
+                          accessible={true}
+                          accessibilityLabel="Ver foto adjunta en pantalla completa"
+                        >
+                          <Image
+                            source={{ uri: msg.adjunto_url || "" }}
+                            style={styles.attachedImage}
+                            resizeMode="cover"
+                          />
+                          <View style={styles.imageOverlayBadge}>
+                            <Ionicons name="expand" size={13} color="#FFFFFF" />
+                            <Text style={styles.imageOverlayText}>
+                              Ver foto
+                            </Text>
+                          </View>
+                        </TouchableOpacity>
+                      ) : null}
+
+                      {Boolean(msg.text) &&
+                        !isAudioAttachment(msg.adjunto_url, msg.text) && (
+                          <View>
+                            <Text
+                              style={[
+                                styles.messageText,
+                                {
+                                  color: isCurrentUser
+                                    ? "#FFFFFF"
+                                    : isDark
+                                      ? "#FDFCF4"
+                                      : "#283593",
+                                },
+                              ]}
+                            >
+                              {msg.text}
+                            </Text>
+
+                            {(() => {
+                              const riesgo = analizarSeguridadMensaje(msg.text);
+                              if (riesgo.esRiesgoso) {
+                                return (
+                                  <View
+                                    style={[
+                                      styles.msgSecurityWarning,
+                                      isCurrentUser
+                                        ? styles.msgSecurityWarningUser
+                                        : isDark
+                                          ? styles.msgSecurityWarningDark
+                                          : styles.msgSecurityWarningLight,
+                                    ]}
+                                  >
+                                    <Ionicons
+                                      name="warning-outline"
+                                      size={13}
+                                      color={
+                                        isCurrentUser ? "#FFFFFF" : "#D97706"
+                                      }
+                                      style={{ marginTop: 1 }}
+                                    />
+                                    <View style={{ flex: 1 }}>
+                                      <Text
+                                        style={[
+                                          styles.msgSecurityWarningTitle,
+                                          {
+                                            color: isCurrentUser
+                                              ? "#FFFFFF"
+                                              : isDark
+                                                ? "#FCD34D"
+                                                : "#92400E",
+                                          },
+                                        ]}
+                                      >
+                                        Aviso de seguridad:
+                                      </Text>
+                                      <Text
+                                        style={[
+                                          styles.msgSecurityWarningText,
+                                          {
+                                            color: isCurrentUser
+                                              ? "rgba(255,255,255,0.9)"
+                                              : isDark
+                                                ? "#FDE68A"
+                                                : "#78350F",
+                                          },
+                                        ]}
+                                      >
+                                        {riesgo.mensaje} Recuerda mantener pagos
+                                        y acuerdos en ExpertoYa para contar con
+                                        la Garantía Escrow.
+                                      </Text>
+                                    </View>
+                                  </View>
+                                );
+                              }
+                              return null;
+                            })()}
+                          </View>
+                        )}
+
+                      <View style={styles.bubbleFooter}>
+                        <Text
+                          style={[
+                            styles.timeText,
+                            {
+                              color: isCurrentUser
+                                ? "rgba(255,255,255,0.85)"
+                                : isDark
+                                  ? "#9CA3AF"
+                                  : "#94A3B8",
+                            },
+                          ]}
+                        >
+                          {msg.timestamp}
+                        </Text>
+                        {renderStatusTicks(msg, isCurrentUser)}
+                      </View>
+                    </View>
+                  )}
+                </View>
+              );
+}, areMessageRowPropsEqual);
+
 interface Props {
   chat: ChatSession;
   activeRole: UserRole;
@@ -135,16 +838,18 @@ export const ActiveConversation: React.FC<Props> = ({
   onSendMessage,
 }) => {
   const [inputText, setInputText] = useState("");
-  const [sugerencias, setSugerencias] = useState<string[]>(() =>
-    getDefaultSuggestions(activeRole),
-  );
   const [cargandoSugerencias, setCargandoSugerencias] =
     useState<boolean>(false);
   const [selectedImage, setSelectedImage] = useState<string | null>(null);
   const [isZoomed, setIsZoomed] = useState<boolean>(false);
   const [mostrarModalSeguridad, setMostrarModalSeguridad] =
     useState<boolean>(false);
-  const scrollViewRef = useRef<ScrollView>(null);
+  const messagesListRef = useRef<FlatList<ChatMessageItem>>(null);
+  const [visibleMessagesCount, setVisibleMessagesCount] = useState(
+    INITIAL_VISIBLE_MESSAGES,
+  );
+  const nearBottomRef = useRef(true);
+  const previousLatestMessageIdRef = useRef<string | null>(null);
   const textInputRef = useRef<TextInput>(null);
   const { voiceDictation, scaleFont } = useAccessibility();
   const { usuario, token } = useAuth();
@@ -162,10 +867,38 @@ export const ActiveConversation: React.FC<Props> = ({
 
   const router = useRouter();
   const currentUserId = usuario?.id || currentPerson.id;
+  const isConversationFocused = useIsFocused();
+
+  // Arranca con la última caché en memoria (evita un parpadeo al reabrir).
+  const [sugerencias, setSugerencias] = useState<string[]>(() => {
+    const cached = getCachedChatSuggestionsSync(currentUserId, chat.id);
+    return cached?.sugerencias ?? getDefaultSuggestions(effectiveRole);
+  });
+
+  // Sugerencias IA: caché por chat, throttle y guardas de foco/foreground.
+  const appStateRef = useRef(AppState.currentState);
+  const inputTextRef = useRef("");
+  const suggestionsLoadedChatIdRef = useRef<string | null>(null);
+  const suggestionsFetchInFlightRef = useRef(false);
+  const lastSuggestionsFetchAtRef = useRef(0);
+  const lastIncomingMessageForSuggestionsRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener("change", (state) => {
+      appStateRef.current = state;
+    });
+    return () => subscription.remove();
+  }, []);
+
+  useEffect(() => {
+    inputTextRef.current = inputText.trim();
+  }, [inputText]);
 
   const {
     mensajes: socketMensajes,
     cargando: cargandoSocket,
+    actualizando: actualizandoHistorial,
+    errorCarga,
     bloqueado: socketBloqueado,
     bloqueoInfo,
     estadoSolicitud,
@@ -481,14 +1214,28 @@ export const ActiveConversation: React.FC<Props> = ({
     estadoSolicitud === "BLOQUEADO" ||
     chat.status === "COMPLETADO";
 
+  // Las sugerencias IA no aplican a chats cerrados/cancelados/bloqueados.
+  const sugerenciasDeshabilitadas =
+    estaBloqueado || estadoSolicitud === "CANCELADO";
+
   const [variacion, setVariacion] = useState(0);
 
   const cargarSugerencias = useCallback(
     async (vOffset?: number) => {
-      if (!chat.id || estaBloqueado) return;
+      if (
+        !chat.id ||
+        sugerenciasDeshabilitadas ||
+        suggestionsFetchInFlightRef.current
+      ) {
+        return;
+      }
+
+      const v = typeof vOffset === "number" ? vOffset : variacion;
+      suggestionsFetchInFlightRef.current = true;
+      lastSuggestionsFetchAtRef.current = Date.now();
+      setCargandoSugerencias(true);
+
       try {
-        setCargandoSugerencias(true);
-        const v = typeof vOffset === "number" ? vOffset : variacion;
         const res = await apiClient(
           `/api/chat/${chat.id}/sugerencias-ia?variacion=${v}`,
         );
@@ -496,25 +1243,122 @@ export const ActiveConversation: React.FC<Props> = ({
           const data = await res.json();
           if (Array.isArray(data?.sugerencias) && data.sugerencias.length > 0) {
             setSugerencias(data.sugerencias);
+            void writeCachedChatSuggestions(
+              currentUserId,
+              chat.id,
+              data.sugerencias,
+              v,
+            );
           }
         }
       } catch (err: any) {
         console.warn("Error al cargar sugerencias en móvil:", err?.message);
       } finally {
+        suggestionsFetchInFlightRef.current = false;
         setCargandoSugerencias(false);
       }
     },
-    [chat.id, estaBloqueado, variacion],
+    [chat.id, currentUserId, sugerenciasDeshabilitadas, variacion],
   );
 
-  useEffect(() => {
-    cargarSugerencias();
-  }, [cargarSugerencias, socketMensajes.length]);
-
-  const handleRefreshSuggestions = () => {
+  // El usuario puede pedir nuevas sugerencias manualmente; no aplica throttle.
+  const solicitarNuevasSugerencias = useCallback(() => {
+    if (sugerenciasDeshabilitadas) return;
     const nextVar = variacion + 1;
     setVariacion(nextVar);
-    cargarSugerencias(nextVar);
+    void cargarSugerencias(nextVar);
+  }, [cargarSugerencias, sugerenciasDeshabilitadas, variacion]);
+
+  // Al cambiar de conversación, descartar el estado y los contadores previos.
+  useEffect(() => {
+    suggestionsLoadedChatIdRef.current = null;
+    lastIncomingMessageForSuggestionsRef.current = null;
+    lastSuggestionsFetchAtRef.current = 0;
+
+    const cached = getCachedChatSuggestionsSync(currentUserId, chat.id);
+    setSugerencias(cached?.sugerencias ?? getDefaultSuggestions(effectiveRole));
+    setVariacion(cached?.variacion ?? 0);
+  }, [chat.id, currentUserId, effectiveRole]);
+
+  // Carga única al abrir: usar caché si existe; si no, pedir una sola vez.
+  useEffect(() => {
+    if (sugerenciasDeshabilitadas) return;
+    if (cargandoSocket) return;
+    if (!chat.id) return;
+    if (suggestionsLoadedChatIdRef.current === chat.id) return;
+
+    suggestionsLoadedChatIdRef.current = chat.id;
+    let cancelled = false;
+
+    const hydrate = async () => {
+      const cached = await readCachedChatSuggestions(currentUserId, chat.id);
+      if (cancelled) return;
+
+      if (cached) {
+        setSugerencias(cached.sugerencias);
+        setVariacion(cached.variacion);
+        // La caché cuenta como última actualización: evita refrescos
+        // automáticos apenas se abre la conversación.
+        lastSuggestionsFetchAtRef.current = Date.now();
+        return;
+      }
+
+      await cargarSugerencias(0);
+    };
+
+    void hydrate();
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    cargandoSocket,
+    cargarSugerencias,
+    chat.id,
+    currentUserId,
+    sugerenciasDeshabilitadas,
+  ]);
+
+  // Refresco automático acotado: solo mensajes ajenos, app en primer plano,
+  // pantalla enfocada, sin texto en el input y como máximo cada 60 s.
+  useEffect(() => {
+    if (socketMensajes.length === 0) return;
+
+    const lastMessage = socketMensajes[socketMensajes.length - 1];
+    const lastMessageId = lastMessage?.id;
+    if (!lastMessageId) return;
+
+    if (lastIncomingMessageForSuggestionsRef.current === null) {
+      lastIncomingMessageForSuggestionsRef.current = lastMessageId;
+      return;
+    }
+    if (lastIncomingMessageForSuggestionsRef.current === lastMessageId) return;
+    lastIncomingMessageForSuggestionsRef.current = lastMessageId;
+
+    if (suggestionsLoadedChatIdRef.current !== chat.id) return;
+    if (sugerenciasDeshabilitadas) return;
+    if (String(lastMessage.remitente_id) === String(currentUserId)) return;
+    if (inputTextRef.current.length > 0) return;
+    if (!isConversationFocused) return;
+    if (appStateRef.current !== "active") return;
+    if (
+      Date.now() - lastSuggestionsFetchAtRef.current <
+      SUGGESTIONS_REFRESH_THROTTLE_MS
+    ) {
+      return;
+    }
+
+    solicitarNuevasSugerencias();
+  }, [
+    chat.id,
+    currentUserId,
+    isConversationFocused,
+    socketMensajes,
+    solicitarNuevasSugerencias,
+    sugerenciasDeshabilitadas,
+  ]);
+
+  const handleRefreshSuggestions = () => {
+    solicitarNuevasSugerencias();
   };
 
   const [mostrarModalPropuesta, setMostrarModalPropuesta] = useState(false);
@@ -559,84 +1403,193 @@ export const ActiveConversation: React.FC<Props> = ({
     });
   };
 
-  const handleConfirmarVisita = async (
-    mensajeId: string,
-    propuesta: PropuestaVisitaData,
-  ) => {
-    const confirmText = `✅ ¡Visita técnica confirmada! Acordamos para el ${propuesta.fecha} (${propuesta.hora}). Presupuesto acordado: ${propuesta.presupuesto || "A convenir"}.`;
-    await responderPropuesta(mensajeId, "ACEPTADA", confirmText);
-    Alert.alert(
-      "¡Visita Confirmada!",
-      `La visita técnica fue confirmada para el ${propuesta.fecha} (${propuesta.hora}). ¿Deseas agregar el recordatorio a tu Google Calendar?`,
-      [
-        { text: "Más tarde", style: "cancel" },
-        {
-          text: "📅 Agregar a Calendar",
-          onPress: () => handleAgregarGoogleCalendar(propuesta),
-        },
-      ],
-    );
-  };
-
-  const handleAgregarGoogleCalendar = (propuesta: PropuestaVisitaData) => {
-    const url = buildGoogleCalendarUrl(
-      propuesta,
-      otherPerson.name,
-      otherPerson.profession,
-    );
-    if (Platform.OS === "web") {
-      if (typeof window !== "undefined") {
-        window.open(url, "_blank", "noopener,noreferrer");
+  const handleAgregarGoogleCalendar = useCallback(
+    (propuesta: PropuestaVisitaData) => {
+      const url = buildGoogleCalendarUrl(
+        propuesta,
+        otherPerson.name,
+        otherPerson.profession,
+      );
+      if (Platform.OS === "web") {
+        if (typeof window !== "undefined") {
+          window.open(url, "_blank", "noopener,noreferrer");
+        }
+      } else {
+        Linking.openURL(url).catch((err) => {
+          console.warn("Error al abrir Google Calendar:", err);
+          Alert.alert("Error", "No se pudo abrir Google Calendar.");
+        });
       }
-    } else {
-      Linking.openURL(url).catch((err) => {
-        console.warn("Error al abrir Google Calendar:", err);
-        Alert.alert("Error", "No se pudo abrir Google Calendar.");
+    },
+    [otherPerson.name, otherPerson.profession],
+  );
+
+  const handleConfirmarVisita = useCallback(
+    async (mensajeId: string, propuesta: PropuestaVisitaData) => {
+      const confirmText = `✅ ¡Visita técnica confirmada! Acordamos para el ${propuesta.fecha} (${propuesta.hora}). Presupuesto acordado: ${propuesta.presupuesto || "A convenir"}.`;
+      await responderPropuesta(mensajeId, "ACEPTADA", confirmText);
+      Alert.alert(
+        "¡Visita Confirmada!",
+        `La visita técnica fue confirmada para el ${propuesta.fecha} (${propuesta.hora}). ¿Deseas agregar el recordatorio a tu Google Calendar?`,
+        [
+          { text: "Más tarde", style: "cancel" },
+          {
+            text: "📅 Agregar a Calendar",
+            onPress: () => handleAgregarGoogleCalendar(propuesta),
+          },
+        ],
+      );
+    },
+    [handleAgregarGoogleCalendar, responderPropuesta],
+  );
+
+  const handlePedirReprogramacion = useCallback(
+    async (mensajeId: string, propuesta: PropuestaVisitaData) => {
+      const reprogramText = `🔄 Hola, he visto la propuesta para el ${propuesta.fecha} (${propuesta.hora}), pero necesitaría coordinar otro horario si es posible.`;
+      await responderPropuesta(mensajeId, "REPROGRAMAR", reprogramText);
+    },
+    [responderPropuesta],
+  );
+
+  const mensajesFiltrados = useMemo(() => {
+    if (!clearedAt) return socketMensajes;
+    return socketMensajes.filter((sm) => {
+      const msgTime = sm.enviado_en ? new Date(sm.enviado_en).getTime() : 0;
+      return Number.isNaN(msgTime) || msgTime > clearedAt;
+    });
+  }, [clearedAt, socketMensajes]);
+
+  const listaMensajes = useMemo<ChatMessageItem[]>(() => {
+    if (mensajesFiltrados.length > 0) {
+      return mensajesFiltrados.map((sm) => ({
+        id: sm.id,
+        senderId: sm.remitente_id,
+        text: sm.contenido,
+        adjunto_url: sm.adjunto_url,
+        timestamp: new Date(sm.enviado_en).toLocaleTimeString([], {
+          hour: "2-digit",
+          minute: "2-digit",
+        }),
+        leido: sm.leido,
+        status: sm.status,
+      }));
+    }
+    return clearedAt ? [] : chat.messages || [];
+  }, [clearedAt, chat.messages, mensajesFiltrados]);
+
+  const hasVisibleMessages = listaMensajes.length > 0;
+  const isInitialLoading = cargandoSocket && !hasVisibleMessages;
+  const isRefreshing = actualizandoHistorial && hasVisibleMessages;
+  const hasLoadError = Boolean(errorCarga) && !hasVisibleMessages;
+
+  // La FlatList invertida necesita el mensaje más nuevo en el índice 0.
+  const reversedMessages = useMemo(
+    () => [...listaMensajes].reverse(),
+    [listaMensajes],
+  );
+
+  // Carga progresiva: primero los últimos 40 y el resto bajo demanda.
+  const visibleMessages = useMemo(
+    () => reversedMessages.slice(0, visibleMessagesCount),
+    [reversedMessages, visibleMessagesCount],
+  );
+
+  const latestMessageId =
+    listaMensajes.length > 0
+      ? listaMensajes[listaMensajes.length - 1].id
+      : null;
+
+  useEffect(() => {
+    setVisibleMessagesCount(INITIAL_VISIBLE_MESSAGES);
+    nearBottomRef.current = true;
+  }, [chat.id]);
+
+  useEffect(() => {
+    const previous = previousLatestMessageIdRef.current;
+    previousLatestMessageIdRef.current = latestMessageId;
+
+    if (
+      previous &&
+      latestMessageId &&
+      previous !== latestMessageId &&
+      nearBottomRef.current
+    ) {
+      requestAnimationFrame(() => {
+        messagesListRef.current?.scrollToOffset({ offset: 0, animated: true });
       });
     }
-  };
+  }, [latestMessageId]);
 
-  const handlePedirReprogramacion = async (
-    mensajeId: string,
-    propuesta: PropuestaVisitaData,
-  ) => {
-    const reprogramText = `🔄 Hola, he visto la propuesta para el ${propuesta.fecha} (${propuesta.hora}), pero necesitaría coordinar otro horario si es posible.`;
-    await responderPropuesta(mensajeId, "REPROGRAMAR", reprogramText);
-  };
+  const handleMessagesScroll = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      nearBottomRef.current = event.nativeEvent.contentOffset.y <= 120;
+    },
+    [],
+  );
 
-  const avatarSource =
+  const handleContentSizeChange = useCallback(() => {
+    if (!nearBottomRef.current) return;
+    messagesListRef.current?.scrollToOffset({ offset: 0, animated: false });
+  }, []);
+
+  const handleLoadOlderMessages = useCallback(() => {
+    setVisibleMessagesCount((prev) =>
+      prev >= reversedMessages.length
+        ? prev
+        : Math.min(prev + MESSAGES_PAGE_SIZE, reversedMessages.length),
+    );
+  }, [reversedMessages.length]);
+
+  const messageKeyExtractor = useCallback(
+    (item: ChatMessageItem) => item.id,
+    [],
+  );
+
+  const avatarUri =
     typeof otherPerson.avatar === "string" && otherPerson.avatar.trim() !== ""
-      ? { uri: otherPerson.avatar }
-      : {
-          uri: `https://ui-avatars.com/api/?name=${encodeURIComponent(
-            otherPerson.name || "Usuario",
-          )}&background=283593&color=fff`,
-        };
+      ? otherPerson.avatar
+      : null;
 
-  const mensajesFiltrados = clearedAt
-    ? socketMensajes.filter((sm) => {
-        const msgTime = sm.enviado_en ? new Date(sm.enviado_en).getTime() : 0;
-        return Number.isNaN(msgTime) || msgTime > clearedAt;
-      })
-    : socketMensajes;
+  const handleOpenImage = useCallback((uri: string | null) => {
+    setSelectedImage(uri);
+    setIsZoomed(false);
+  }, []);
 
-  const listaMensajes =
-    mensajesFiltrados.length > 0
-      ? mensajesFiltrados.map((sm) => ({
-          id: sm.id,
-          senderId: sm.remitente_id,
-          text: sm.contenido,
-          adjunto_url: sm.adjunto_url,
-          timestamp: new Date(sm.enviado_en).toLocaleTimeString([], {
-            hour: "2-digit",
-            minute: "2-digit",
-          }),
-          leido: sm.leido,
-          status: sm.status,
-        }))
-      : clearedAt
-        ? []
-        : chat.messages || [];
+  const handleOpenVisitaModal = useCallback(() => {
+    setMostrarModalPropuesta(true);
+  }, []);
+
+  const renderMessageItem = useCallback(
+    ({ item }: { item: ChatMessageItem }) => (
+      <ChatMessageRow
+        msg={item}
+        isDark={isDark}
+        colors={colors}
+        avatarUri={avatarUri}
+        otherName={otherPerson.name}
+        effectiveRole={effectiveRole}
+        currentUserId={currentUserId}
+        onOpenImage={handleOpenImage}
+        onCoordinarVisita={handleOpenVisitaModal}
+        onConfirmarVisita={handleConfirmarVisita}
+        onPedirReprogramacion={handlePedirReprogramacion}
+        onAgregarCalendar={handleAgregarGoogleCalendar}
+      />
+    ),
+    [
+      avatarUri,
+      colors,
+      currentUserId,
+      effectiveRole,
+      handleAgregarGoogleCalendar,
+      handleConfirmarVisita,
+      handleOpenImage,
+      handleOpenVisitaModal,
+      handlePedirReprogramacion,
+      isDark,
+      otherPerson.name,
+    ],
+  );
 
   const handleSend = () => {
     if (!inputText.trim() || estaBloqueado) return;
@@ -673,14 +1626,14 @@ export const ActiveConversation: React.FC<Props> = ({
 
     setInputText("");
     setTimeout(() => {
-      scrollViewRef.current?.scrollToEnd({ animated: true });
+      messagesListRef.current?.scrollToOffset({ offset: 0, animated: true });
     }, 100);
   };
 
   useEffect(() => {
     if (otroUsuarioEscribiendo) {
       setTimeout(() => {
-        scrollViewRef.current?.scrollToEnd({ animated: true });
+        messagesListRef.current?.scrollToOffset({ offset: 0, animated: true });
       }, 100);
     }
   }, [otroUsuarioEscribiendo]);
@@ -708,59 +1661,6 @@ export const ActiveConversation: React.FC<Props> = ({
     router.push(`/pagos/${chat.id}`);
   };
 
-  const renderStatusTicks = (msg: any, isCurrentUser: boolean) => {
-    if (!isCurrentUser) return null;
-
-    if (msg.leido || msg.status === "LEIDO") {
-      return (
-        <Ionicons
-          name="checkmark-done"
-          size={15}
-          color="#FFFFFF"
-          style={styles.tickIcon}
-        />
-      );
-    }
-    if (msg.status === "ENTREGADO") {
-      return (
-        <Ionicons
-          name="checkmark-done"
-          size={15}
-          color="#FDE047"
-          style={styles.tickIcon}
-        />
-      );
-    }
-    if (msg.status === "ENVIADO") {
-      return (
-        <Ionicons
-          name="checkmark"
-          size={15}
-          color="#FDE047"
-          style={styles.tickIcon}
-        />
-      );
-    }
-    if (msg.status === "ENVIANDO") {
-      return (
-        <Ionicons
-          name="time-outline"
-          size={13}
-          color="#CBD5E1"
-          style={styles.tickIcon}
-        />
-      );
-    }
-
-    return (
-      <Ionicons
-        name="checkmark-done"
-        size={15}
-        color="#FFFFFF"
-        style={styles.tickIcon}
-      />
-    );
-  };
 
   return (
     <KeyboardAvoidingView
@@ -786,7 +1686,12 @@ export const ActiveConversation: React.FC<Props> = ({
         </TouchableOpacity>
 
         <View style={styles.headerProfile}>
-          <Image source={avatarSource} style={styles.headerAvatar} />
+          <UserAvatar
+            uri={avatarUri}
+            name={otherPerson.name}
+            size={44}
+            style={styles.headerAvatar}
+          />
           <View style={styles.headerTextContainer}>
             <View style={styles.nameVerifiedRow}>
               <Text
@@ -818,6 +1723,13 @@ export const ActiveConversation: React.FC<Props> = ({
               </Text>
             )}
           </View>
+          {isRefreshing && (
+            <ActivityIndicator
+              size="small"
+              color="#FF8C00"
+              style={styles.headerRefreshIndicator}
+            />
+          )}
         </View>
 
         <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
@@ -1039,23 +1951,74 @@ export const ActiveConversation: React.FC<Props> = ({
         );
       })()}
 
-      {cargandoSocket ? (
-        <View style={styles.loadingContainer}>
-          <ActivityIndicator size="small" color="#FF8C00" />
-          <Text style={[styles.loadingText, { color: colors.textSecondary }]}>
-            Sincronizando mensajes...
-          </Text>
-        </View>
-      ) : (
-        <ScrollView
-          ref={scrollViewRef}
-          style={styles.messagesContainer}
-          contentContainerStyle={styles.messagesContent}
-          onContentSizeChange={() =>
-            scrollViewRef.current?.scrollToEnd({ animated: true })
-          }
+      {errorCarga && hasVisibleMessages && (
+        <View
+          style={[
+            styles.refreshErrorBanner,
+            {
+              backgroundColor: isDark ? "rgba(245, 158, 11, 0.12)" : "#FFFBEB",
+              borderColor: isDark ? "rgba(251, 191, 36, 0.35)" : "#FDE68A",
+            },
+          ]}
         >
-          {listaMensajes.length === 0 ? (
+          <Ionicons
+            name="cloud-offline-outline"
+            size={16}
+            color={isDark ? "#FBBF24" : "#B45309"}
+          />
+          <Text
+            style={[
+              styles.refreshErrorText,
+              { color: isDark ? "#FBBF24" : "#92400E" },
+            ]}
+          >
+            No se pudieron actualizar los mensajes.
+          </Text>
+          <TouchableOpacity
+            onPress={() => {
+              void recargarHistorial();
+            }}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            <Text style={styles.refreshErrorAction}>Reintentar</Text>
+          </TouchableOpacity>
+        </View>
+      )}
+
+      {isInitialLoading ? (
+        <MessageThreadSkeleton colors={colors} isDark={isDark} />
+      ) : hasLoadError ? (
+        <ChatMessagesErrorState
+          colors={colors}
+          isDark={isDark}
+          onRetry={() => {
+            void recargarHistorial();
+          }}
+        />
+      ) : (
+        <View style={styles.messagesContainer}>
+          {hasVisibleMessages ? (
+            <FlatList
+              ref={messagesListRef}
+              data={visibleMessages}
+              inverted
+              keyExtractor={messageKeyExtractor}
+              renderItem={renderMessageItem}
+              style={styles.messagesContainer}
+              contentContainerStyle={styles.messagesContent}
+              keyboardShouldPersistTaps="handled"
+              onEndReached={handleLoadOlderMessages}
+              onEndReachedThreshold={0.25}
+              onScroll={handleMessagesScroll}
+              scrollEventThrottle={16}
+              onContentSizeChange={handleContentSizeChange}
+              initialNumToRender={12}
+              maxToRenderPerBatch={10}
+              windowSize={9}
+              updateCellsBatchingPeriod={50}
+              removeClippedSubviews={false}
+            />
+          ) : (
             <View style={styles.emptyConversationContainer}>
               <View style={styles.emptyConversationIconCircle}>
                 <Ionicons
@@ -1080,574 +2043,16 @@ export const ActiveConversation: React.FC<Props> = ({
                   : `Inicia la respuesta para coordinar con ${otherPerson.name}.`}
               </Text>
             </View>
-          ) : (
-            listaMensajes.map((msg: any) => {
-              const isCallLog =
-                typeof msg.text === "string" &&
-                msg.text.startsWith("📞 Videollamada");
-              if (isCallLog) {
-                const isFinalizada = msg.text.includes("finalizada");
-                return (
-                  <View key={msg.id} style={styles.callSummaryRow}>
-                    <View
-                      style={[
-                        styles.callSummaryBadge,
-                        {
-                          backgroundColor: isDark
-                            ? "rgba(30, 41, 59, 0.9)"
-                            : "#F1F5F9",
-                          borderColor: isFinalizada
-                            ? "rgba(0, 191, 165, 0.4)"
-                            : "rgba(255, 140, 0, 0.35)",
-                        },
-                      ]}
-                    >
-                      <View
-                        style={[
-                          styles.callSummaryIconCircle,
-                          {
-                            backgroundColor: isFinalizada
-                              ? "#00BFA5"
-                              : "#FF8C00",
-                          },
-                        ]}
-                      >
-                        <Ionicons
-                          name={isFinalizada ? "videocam" : "videocam-off"}
-                          size={15}
-                          color="#FFFFFF"
-                        />
-                      </View>
-                      <View style={{ flexShrink: 1 }}>
-                        <Text
-                          style={[
-                            styles.callSummaryTitle,
-                            { color: isDark ? "#F1F5F9" : "#1E293B" },
-                          ]}
-                        >
-                          {isFinalizada
-                            ? "Videollamada de Diagnóstico"
-                            : "Videollamada"}
-                        </Text>
-                        <Text style={styles.callSummarySubtitle}>
-                          {msg.text.replace("📞 Videollamada ", "")}
-                        </Text>
-                        {isFinalizada && effectiveRole === "PROFESIONAL" && (
-                          <TouchableOpacity
-                            style={styles.callToActionBtn}
-                            onPress={() => setMostrarModalPropuesta(true)}
-                            activeOpacity={0.8}
-                          >
-                            <Ionicons
-                              name="calendar"
-                              size={13}
-                              color="#FFFFFF"
-                            />
-                            <Text style={styles.callToActionText}>
-                              Coordinar Visita Técnica
-                            </Text>
-                          </TouchableOpacity>
-                        )}
-                      </View>
-                      <Text style={styles.callSummaryTime}>
-                        {msg.timestamp}
-                      </Text>
-                    </View>
-                  </View>
-                );
-              }
-              const isCurrentUser = msg.senderId === currentUserId;
-
-              return (
-                <View
-                  key={msg.id}
-                  style={[
-                    styles.messageRow,
-                    isCurrentUser
-                      ? styles.messageRowRight
-                      : styles.messageRowLeft,
-                  ]}
-                >
-                  {!isCurrentUser && (
-                    <Image source={avatarSource} style={styles.bubbleAvatar} />
-                  )}
-
-                  {isPropuestaVisita(msg.text) ? (
-                    (() => {
-                      const propuesta = parsePropuestaVisita(msg.text);
-                      if (!propuesta) return null;
-                      return (
-                        <View
-                          style={[
-                            styles.propuestaCard,
-                            {
-                              backgroundColor: isDark ? "#1E293B" : "#FFFFFF",
-                              borderColor: "#F59E0B",
-                            },
-                          ]}
-                        >
-                          <View style={styles.propuestaCardHeader}>
-                            <View style={styles.propuestaIconCircle}>
-                              <Ionicons
-                                name="calendar"
-                                size={18}
-                                color="#FF8C00"
-                              />
-                            </View>
-                            <View style={{ flex: 1 }}>
-                              <Text
-                                style={[
-                                  styles.propuestaTitle,
-                                  { color: "#FF8C00" },
-                                ]}
-                              >
-                                Visita Técnica & Presupuesto
-                              </Text>
-                              <Text style={styles.propuestaSubtitle}>
-                                {isCurrentUser
-                                  ? "Propuesta enviada por ti"
-                                  : `Propuesta de ${otherPerson.name}`}
-                              </Text>
-                            </View>
-                            <View
-                              style={[
-                                styles.propuestaBadge,
-                                propuesta.estado === "ACEPTADA"
-                                  ? styles.propuestaBadgeAceptada
-                                  : propuesta.estado === "REPROGRAMAR"
-                                    ? styles.propuestaBadgeReprogramar
-                                    : styles.propuestaBadgePendiente,
-                              ]}
-                            >
-                              <Text
-                                style={[
-                                  styles.propuestaBadgeText,
-                                  propuesta.estado === "ACEPTADA"
-                                    ? styles.propuestaBadgeTextAceptada
-                                    : propuesta.estado === "REPROGRAMAR"
-                                      ? styles.propuestaBadgeTextReprogramar
-                                      : styles.propuestaBadgeTextPendiente,
-                                ]}
-                              >
-                                {propuesta.estado === "ACEPTADA"
-                                  ? "Confirmada"
-                                  : propuesta.estado === "REPROGRAMAR"
-                                    ? "Reprogramar"
-                                    : "Pendiente"}
-                              </Text>
-                            </View>
-                          </View>
-
-                          <View style={styles.propuestaGrid}>
-                            <View
-                              style={[
-                                styles.propuestaGridItem,
-                                {
-                                  backgroundColor: isDark
-                                    ? "#111827"
-                                    : "#F8FAFC",
-                                },
-                              ]}
-                            >
-                              <Ionicons
-                                name="calendar-outline"
-                                size={15}
-                                color="#FF8C00"
-                              />
-                              <View>
-                                <Text style={styles.propuestaLabel}>Fecha</Text>
-                                <Text
-                                  style={[
-                                    styles.propuestaVal,
-                                    { color: colors.text },
-                                  ]}
-                                >
-                                  {propuesta.fecha}
-                                </Text>
-                              </View>
-                            </View>
-
-                            <View
-                              style={[
-                                styles.propuestaGridItem,
-                                {
-                                  backgroundColor: isDark
-                                    ? "#111827"
-                                    : "#F8FAFC",
-                                },
-                              ]}
-                            >
-                              <Ionicons
-                                name="time-outline"
-                                size={15}
-                                color="#FF8C00"
-                              />
-                              <View>
-                                <Text style={styles.propuestaLabel}>
-                                  Horario
-                                </Text>
-                                <Text
-                                  style={[
-                                    styles.propuestaVal,
-                                    { color: colors.text },
-                                  ]}
-                                >
-                                  {propuesta.hora}
-                                </Text>
-                              </View>
-                            </View>
-
-                            <View
-                              style={[
-                                styles.propuestaGridItem,
-                                {
-                                  backgroundColor: isDark
-                                    ? "#111827"
-                                    : "#F8FAFC",
-                                },
-                              ]}
-                            >
-                              <Ionicons
-                                name="cash-outline"
-                                size={15}
-                                color="#10B981"
-                              />
-                              <View>
-                                <Text style={styles.propuestaLabel}>
-                                  Presupuesto Est.
-                                </Text>
-                                <Text
-                                  style={[
-                                    styles.propuestaVal,
-                                    { color: "#10B981", fontWeight: "700" },
-                                  ]}
-                                >
-                                  {propuesta.presupuesto || "A convenir"}
-                                </Text>
-                              </View>
-                            </View>
-
-                            <View
-                              style={[
-                                styles.propuestaGridItem,
-                                {
-                                  backgroundColor: isDark
-                                    ? "#111827"
-                                    : "#F8FAFC",
-                                },
-                              ]}
-                            >
-                              <Ionicons
-                                name="construct-outline"
-                                size={15}
-                                color="#283593"
-                              />
-                              <View style={{ flex: 1 }}>
-                                <Text style={styles.propuestaLabel}>
-                                  Herramientas / Insumos
-                                </Text>
-                                <Text
-                                  style={[
-                                    styles.propuestaVal,
-                                    { color: colors.text },
-                                  ]}
-                                  numberOfLines={1}
-                                >
-                                  {propuesta.materiales ||
-                                    "Herramientas estándar"}
-                                </Text>
-                              </View>
-                            </View>
-                          </View>
-
-                          {Boolean(propuesta.nota) && (
-                            <View style={styles.propuestaNotaBox}>
-                              <Text style={styles.propuestaNotaTitle}>
-                                Observaciones:
-                              </Text>
-                              <Text
-                                style={[
-                                  styles.propuestaNotaText,
-                                  { color: colors.text },
-                                ]}
-                              >
-                                {propuesta.nota}
-                              </Text>
-                            </View>
-                          )}
-
-                          {propuesta.estado === "PENDIENTE" ? (
-                            !isCurrentUser ? (
-                              <View style={styles.propuestaActionsRow}>
-                                <TouchableOpacity
-                                  style={styles.propuestaAcceptBtn}
-                                  onPress={() =>
-                                    handleConfirmarVisita(msg.id, propuesta)
-                                  }
-                                >
-                                  <Ionicons
-                                    name="checkmark-circle"
-                                    size={16}
-                                    color="#FFFFFF"
-                                  />
-                                  <Text style={styles.propuestaAcceptBtnText}>
-                                    Aceptar y Confirmar
-                                  </Text>
-                                </TouchableOpacity>
-
-                                <TouchableOpacity
-                                  style={styles.propuestaReprogramBtn}
-                                  onPress={() =>
-                                    handlePedirReprogramacion(msg.id, propuesta)
-                                  }
-                                >
-                                  <Text
-                                    style={styles.propuestaReprogramBtnText}
-                                  >
-                                    Pedir Cambio
-                                  </Text>
-                                </TouchableOpacity>
-                              </View>
-                            ) : (
-                              <Text style={styles.propuestaWaitText}>
-                                Esperando respuesta de {otherPerson.name}...
-                              </Text>
-                            )
-                          ) : propuesta.estado === "ACEPTADA" ? (
-                            <View style={styles.propuestaConfirmedContainer}>
-                              <View style={styles.propuestaConfirmedBanner}>
-                                <Ionicons
-                                  name="checkmark-done"
-                                  size={16}
-                                  color="#10B981"
-                                />
-                                <Text style={styles.propuestaConfirmedText}>
-                                  Visita confirmada por ambas partes
-                                </Text>
-                              </View>
-                              <TouchableOpacity
-                                style={styles.googleCalendarBtn}
-                                onPress={() =>
-                                  handleAgregarGoogleCalendar(propuesta)
-                                }
-                                activeOpacity={0.8}
-                              >
-                                <Ionicons
-                                  name="calendar"
-                                  size={15}
-                                  color="#FF8C00"
-                                />
-                                <Text style={styles.googleCalendarBtnText}>
-                                  Agregar a Google Calendar
-                                </Text>
-                              </TouchableOpacity>
-                            </View>
-                          ) : (
-                            <View style={styles.propuestaReprogramBanner}>
-                              <Ionicons
-                                name="refresh"
-                                size={16}
-                                color="#3B82F6"
-                              />
-                              <Text style={styles.propuestaReprogramText}>
-                                Reprogramación solicitada en la conversación
-                              </Text>
-                            </View>
-                          )}
-
-                          <View style={styles.bubbleFooter}>
-                            <Text
-                              style={[
-                                styles.timeText,
-                                { color: colors.textSecondary },
-                              ]}
-                            >
-                              {msg.timestamp}
-                            </Text>
-                            {isCurrentUser && (
-                              <Ionicons
-                                name={
-                                  msg.status === "LEIDO" || msg.leido
-                                    ? "checkmark-done"
-                                    : msg.status === "ENTREGADO"
-                                      ? "checkmark-done-outline"
-                                      : "checkmark-outline"
-                                }
-                                size={14}
-                                color={
-                                  msg.status === "LEIDO" || msg.leido
-                                    ? "#FF8C00"
-                                    : "#94A3B8"
-                                }
-                                style={styles.tickIcon}
-                              />
-                            )}
-                          </View>
-                        </View>
-                      );
-                    })()
-                  ) : (
-                    <View
-                      style={[
-                        styles.bubble,
-                        isCurrentUser
-                          ? styles.bubbleUser
-                          : [
-                              styles.bubbleOther,
-                              {
-                                backgroundColor: colors.backgroundElement,
-                                borderColor: isDark ? "#374151" : "#F1F5F9",
-                              },
-                            ],
-                      ]}
-                    >
-                      {isAudioAttachment(msg.adjunto_url, msg.text) ? (
-                        <VoiceNotePlayer
-                          audioUrl={msg.adjunto_url || ""}
-                          isCurrentUser={isCurrentUser}
-                          isDark={isDark}
-                        />
-                      ) : Boolean(msg.adjunto_url) ? (
-                        <TouchableOpacity
-                          activeOpacity={0.85}
-                          onPress={() => {
-                            setSelectedImage(msg.adjunto_url || null);
-                            setIsZoomed(false);
-                          }}
-                          {...(Platform.OS === "web"
-                            ? {
-                                onClick: (e: any) => {
-                                  e?.stopPropagation?.();
-                                  setSelectedImage(msg.adjunto_url || null);
-                                  setIsZoomed(false);
-                                },
-                              }
-                            : {})}
-                          style={styles.attachedImageContainer}
-                          accessible={true}
-                          accessibilityLabel="Ver foto adjunta en pantalla completa"
-                        >
-                          <Image
-                            source={{ uri: msg.adjunto_url || "" }}
-                            style={styles.attachedImage}
-                            resizeMode="cover"
-                          />
-                          <View style={styles.imageOverlayBadge}>
-                            <Ionicons name="expand" size={13} color="#FFFFFF" />
-                            <Text style={styles.imageOverlayText}>
-                              Ver foto
-                            </Text>
-                          </View>
-                        </TouchableOpacity>
-                      ) : null}
-
-                      {Boolean(msg.text) &&
-                        !isAudioAttachment(msg.adjunto_url, msg.text) && (
-                          <View>
-                            <Text
-                              style={[
-                                styles.messageText,
-                                {
-                                  color: isCurrentUser
-                                    ? "#FFFFFF"
-                                    : isDark
-                                      ? "#FDFCF4"
-                                      : "#283593",
-                                },
-                              ]}
-                            >
-                              {msg.text}
-                            </Text>
-
-                            {(() => {
-                              const riesgo = analizarSeguridadMensaje(msg.text);
-                              if (riesgo.esRiesgoso) {
-                                return (
-                                  <View
-                                    style={[
-                                      styles.msgSecurityWarning,
-                                      isCurrentUser
-                                        ? styles.msgSecurityWarningUser
-                                        : isDark
-                                          ? styles.msgSecurityWarningDark
-                                          : styles.msgSecurityWarningLight,
-                                    ]}
-                                  >
-                                    <Ionicons
-                                      name="warning-outline"
-                                      size={13}
-                                      color={
-                                        isCurrentUser ? "#FFFFFF" : "#D97706"
-                                      }
-                                      style={{ marginTop: 1 }}
-                                    />
-                                    <View style={{ flex: 1 }}>
-                                      <Text
-                                        style={[
-                                          styles.msgSecurityWarningTitle,
-                                          {
-                                            color: isCurrentUser
-                                              ? "#FFFFFF"
-                                              : isDark
-                                                ? "#FCD34D"
-                                                : "#92400E",
-                                          },
-                                        ]}
-                                      >
-                                        Aviso de seguridad:
-                                      </Text>
-                                      <Text
-                                        style={[
-                                          styles.msgSecurityWarningText,
-                                          {
-                                            color: isCurrentUser
-                                              ? "rgba(255,255,255,0.9)"
-                                              : isDark
-                                                ? "#FDE68A"
-                                                : "#78350F",
-                                          },
-                                        ]}
-                                      >
-                                        {riesgo.mensaje} Recuerda mantener pagos
-                                        y acuerdos en ExpertoYa para contar con
-                                        la Garantía Escrow.
-                                      </Text>
-                                    </View>
-                                  </View>
-                                );
-                              }
-                              return null;
-                            })()}
-                          </View>
-                        )}
-
-                      <View style={styles.bubbleFooter}>
-                        <Text
-                          style={[
-                            styles.timeText,
-                            {
-                              color: isCurrentUser
-                                ? "rgba(255,255,255,0.85)"
-                                : isDark
-                                  ? "#9CA3AF"
-                                  : "#94A3B8",
-                            },
-                          ]}
-                        >
-                          {msg.timestamp}
-                        </Text>
-                        {renderStatusTicks(msg, isCurrentUser)}
-                      </View>
-                    </View>
-                  )}
-                </View>
-              );
-            })
           )}
 
           {otroUsuarioEscribiendo && (
             <View style={[styles.messageRow, styles.messageRowLeft]}>
-              <Image source={avatarSource} style={styles.bubbleAvatar} />
+              <UserAvatar
+                uri={avatarUri}
+                name={otherPerson.name}
+                size={30}
+                style={styles.bubbleAvatar}
+              />
               <View
                 style={[
                   styles.bubble,
@@ -1663,10 +2068,13 @@ export const ActiveConversation: React.FC<Props> = ({
               </View>
             </View>
           )}
-        </ScrollView>
+        </View>
       )}
 
-      {!estaBloqueado && sugerencias.length > 0 && (
+      {!estaBloqueado &&
+        !isInitialLoading &&
+        !hasLoadError &&
+        sugerencias.length > 0 && (
         <View
           style={[
             styles.suggestionsContainer,
@@ -3042,7 +3450,6 @@ const styles = StyleSheet.create({
     height: 44,
     borderRadius: 22,
     marginRight: 10,
-    backgroundColor: "#E2E8F0",
   },
   headerTextContainer: {
     flex: 1,
@@ -3079,15 +3486,30 @@ const styles = StyleSheet.create({
     flex: 1,
     lineHeight: 18,
   },
-  loadingContainer: {
-    flex: 1,
-    justifyContent: "center",
-    alignItems: "center",
-    padding: 20,
+  headerRefreshIndicator: {
+    marginLeft: 8,
   },
-  loadingText: {
+  refreshErrorBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginHorizontal: 16,
     marginTop: 8,
-    fontSize: 13,
+    marginBottom: 4,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 12,
+    borderWidth: 1,
+  },
+  refreshErrorText: {
+    flex: 1,
+    fontSize: 12.5,
+    lineHeight: 18,
+  },
+  refreshErrorAction: {
+    fontSize: 12.5,
+    fontWeight: "700",
+    color: "#FF8C00",
   },
   escrowBanner: {
     marginHorizontal: 16,

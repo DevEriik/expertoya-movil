@@ -1,49 +1,57 @@
-import { API_URL } from "@/utils/api";
-import { getToken } from "@/utils/secureStore";
 import { useEffect, useRef } from "react";
-import { io, Socket } from "socket.io-client";
+import {
+  suscribirSolicitudesRealtime,
+  type SolicitudesRealtimeEstado,
+} from "@/utils/solicitudesRealtime";
 
 interface Handlers {
   onContador?: (pendientes: number) => void;
   onCambio?: () => void;
   onCambioCliente?: () => void;
+  onPago?: () => void;
+  onEstado?: (estado: SolicitudesRealtimeEstado) => void;
+  /** Evita abrir el socket cuando la pantalla no lo necesita. */
+  enabled?: boolean;
 }
 
+/**
+ * Suscribe la pantalla al socket único de solicitudes.
+ *
+ * Todas las pantallas comparten la misma conexión (ver
+ * `utils/solicitudesRealtime`): no se abre un socket por componente.
+ */
 export const useSolicitudesRealtime = ({
   onContador,
   onCambio,
   onCambioCliente,
+  onPago,
+  onEstado,
+  enabled = true,
 }: Handlers) => {
-  const handlers = useRef({ onContador, onCambio, onCambioCliente });
-  handlers.current = { onContador, onCambio, onCambioCliente };
+  const handlers = useRef({
+    onContador,
+    onCambio,
+    onCambioCliente,
+    onPago,
+    onEstado,
+  });
+  handlers.current = {
+    onContador,
+    onCambio,
+    onCambioCliente,
+    onPago,
+    onEstado,
+  };
 
   useEffect(() => {
-    let socket: Socket | null = null;
-    let cancelado = false;
+    if (!enabled) return;
 
-    (async () => {
-      const token = await getToken("auth_token");
-      if (!token || cancelado) return;
-
-      socket = io(API_URL, {
-        auth: { token, canal: "solicitudes" },
-        transports: ["websocket"],
-      });
-
-      socket.on("solicitudes:contador", (data: { pendientes: number }) => {
-        handlers.current.onContador?.(data.pendientes);
-      });
-      socket.on("solicitudes:cambio", () => {
-        handlers.current.onCambio?.();
-      });
-      socket.on("solicitudes:mias-cambio", () => {
-        handlers.current.onCambioCliente?.();
-      });
-    })();
-
-    return () => {
-      cancelado = true;
-      socket?.disconnect();
-    };
-  }, []);
+    return suscribirSolicitudesRealtime({
+      onContador: (pendientes) => handlers.current.onContador?.(pendientes),
+      onCambio: () => handlers.current.onCambio?.(),
+      onCambioCliente: () => handlers.current.onCambioCliente?.(),
+      onPago: () => handlers.current.onPago?.(),
+      onEstado: (estado) => handlers.current.onEstado?.(estado),
+    });
+  }, [enabled]);
 };

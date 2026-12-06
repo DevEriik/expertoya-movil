@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -17,14 +17,6 @@ import { useVideoCall } from '@/hooks/useVideoCall';
 import { useAuth } from '@/context/AuthContext';
 import { io } from 'socket.io-client';
 import { API_URL } from '@/utils/api';
-
-let DailyMediaView: any = null;
-try {
-  const dailyModule = require('@daily-co/react-native-daily-js');
-  DailyMediaView = dailyModule.DailyMediaView || dailyModule.default?.DailyMediaView;
-} catch (e) {
-}
-
 
 const FONT_SANS_BOLD = Platform.select({
   web: '"Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
@@ -74,6 +66,23 @@ export default function CallScreen() {
   const insets = useSafeAreaInsets();
   const { usuario, token } = useAuth();
   const socketRef = useRef<any>(null);
+  const [DailyMediaView, setDailyMediaView] = useState<any>(null);
+
+  // Daily es pesado: se resuelve recién al montar la pantalla de llamada,
+  // no durante el arranque del bundle.
+  useEffect(() => {
+    try {
+      const dailyModule = require('@daily-co/react-native-daily-js');
+      const component =
+        dailyModule.DailyMediaView || dailyModule.default?.DailyMediaView || null;
+      // DailyMediaView es una función (componente). Si se pasa directo a
+      // setState, React la interpreta como updater y ejecuta sus hooks dentro
+      // del efecto. El wrapper funcional fuerza a guardarla como valor.
+      setDailyMediaView(() => component);
+    } catch (e) {
+      setDailyMediaView(null);
+    }
+  }, []);
 
   const {
     id: solicitudId,
@@ -222,16 +231,7 @@ export default function CallScreen() {
 
       {/* ÁREA DE VIDEO REMOTO (PANTALLA COMPLETA) */}
       <View style={styles.remoteVideoContainer}>
-        {DailyMediaView && isRemoteVideoActive ? (
-          <DailyMediaView
-            videoTrack={remoteVideoTrack}
-            audioTrack={remoteAudioTrack}
-            mirror={false}
-            zOrder={0}
-            objectFit="cover"
-            style={StyleSheet.absoluteFill}
-          />
-        ) : (
+        {!isRemoteVideoActive && (
           <View style={styles.remotePlaceholder}>
             <View style={styles.avatarBorderGlow}>
               {otherAvatar ? (
@@ -259,6 +259,19 @@ export default function CallScreen() {
               <ActivityIndicator size="large" color="#00BFA5" style={{ marginTop: 20 }} />
             )}
           </View>
+        )}
+
+        {/* Se mantiene montado mientras haya audio, aunque la cámara remota se
+            apague, para no cortar el audio al cambiar el track de video. */}
+        {DailyMediaView && (isRemoteVideoActive || remoteAudioTrack) && (
+          <DailyMediaView
+            videoTrack={isRemoteVideoActive ? remoteVideoTrack : null}
+            audioTrack={remoteAudioTrack}
+            mirror={false}
+            zOrder={0}
+            objectFit="cover"
+            style={StyleSheet.absoluteFill}
+          />
         )}
       </View>
 

@@ -1,5 +1,4 @@
 import { useReducer, useMemo } from 'react';
-import { DocumentPicker, ImagePicker } from '@/utils/mediaPicker';
 import type {
     OnboardingState,
     DocumentSlot,
@@ -14,6 +13,14 @@ import { validateDocumentFile, validateDocumentUniqueness } from '../utils/fileV
 import { canAdvanceCurrentStep } from '../utils/stepValidators';
 
 export type { DocumentTarget } from '../types/onboarding';
+
+type ImagePickerOptions = import('@/utils/mediaPicker').ImagePickerOptions;
+type MediaPickerModule = typeof import('@/utils/mediaPicker');
+
+// Los pickers nativos se cargan recién cuando el usuario elige un archivo.
+function loadMediaPicker(): MediaPickerModule {
+    return require('@/utils/mediaPicker');
+}
 
 export const useOnboarding = () => {
     const [state, dispatch] = useReducer(onboardingReducer, initialOnboardingState);
@@ -39,6 +46,7 @@ export const useOnboarding = () => {
         source: 'camera' | 'gallery' = 'camera'
     ) => {
         try {
+            const { ImagePicker } = loadMediaPicker();
             if (source === 'camera') {
                 const { status } = await ImagePicker.requestCameraPermissionsAsync();
                 if (status !== 'granted') {
@@ -53,7 +61,7 @@ export const useOnboarding = () => {
                 }
             }
 
-            const options: ImagePicker.ImagePickerOptions = {
+            const options: ImagePickerOptions = {
                 mediaTypes: ['images'],
                 allowsEditing: false,
                 quality: 0.8,
@@ -142,6 +150,7 @@ export const useOnboarding = () => {
      */
     const pickDocumentFile = async (target: DocumentTarget) => {
         try {
+            const { DocumentPicker } = loadMediaPicker();
             const result = await DocumentPicker.getDocumentAsync({
                 type: ['application/pdf', 'image/jpeg', 'image/png'],
                 copyToCacheDirectory: true,

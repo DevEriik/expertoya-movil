@@ -2,11 +2,12 @@ import { useTheme } from "@/hooks/use-theme";
 import { apiClient } from "@/utils/api";
 import { Ionicons } from '@/components/ui/VectorIcons';
 import { useRouter } from '@/navigation/routerCompat';
-import { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
   FlatList,
+  Platform,
   RefreshControl,
   StyleSheet,
   Text,
@@ -35,6 +36,170 @@ interface SolicitudRecibida {
   };
 }
 
+type ThemeColors = ReturnType<typeof useTheme>;
+
+function formatearFecha(fechaIso: string) {
+  if (!fechaIso) return "Fecha no especificada";
+  const date = new Date(fechaIso);
+  const dia = String(date.getDate()).padStart(2, "0");
+  const mes = String(date.getMonth() + 1).padStart(2, "0");
+  const anio = date.getFullYear();
+  return `${dia}/${mes}/${anio}`;
+}
+
+function getBadgeConfig(estado: SolicitudRecibida["estado"]) {
+  if (estado === "ACEPTADO") {
+    return {
+      text: "Aceptada",
+      bg: "#34D39920",
+      color: "#34D399",
+      icon: "checkmark-circle-outline",
+    };
+  }
+  if (estado === "RECHAZADO") {
+    return {
+      text: "Rechazada",
+      bg: "#F8717120",
+      color: "#F87171",
+      icon: "close-circle-outline",
+    };
+  }
+  if (estado === "CANCELADA_AUTO") {
+    return {
+      text: "Expirada (+48h)",
+      bg: "#9CA3AF20",
+      color: "#9CA3AF",
+      icon: "alert-circle-outline",
+    };
+  }
+  return {
+    text: "Pendiente",
+    bg: "#FBBF2420",
+    color: "#FBBF24",
+    icon: "time-outline",
+  };
+}
+
+interface SolicitudRecibidaCardProps {
+  solicitud: SolicitudRecibida;
+  colors: ThemeColors;
+  onResponder: (
+    id: string,
+    accion: "ACEPTADO" | "RECHAZADO",
+  ) => void;
+}
+
+const SolicitudRecibidaCard = React.memo(function SolicitudRecibidaCard({
+  solicitud: item,
+  colors,
+  onResponder,
+}: SolicitudRecibidaCardProps) {
+  const clienteNombre = item.cliente?.usuario
+    ? `${item.cliente.usuario.nombre} ${item.cliente.usuario.apellido}`
+    : "Cliente";
+  const isPendiente = item.estado === "PENDIENTE";
+  const badgeConfig = getBadgeConfig(item.estado);
+
+  return (
+    <View
+      style={[
+        styles.card,
+        {
+          backgroundColor: colors.backgroundElement,
+          borderColor: colors.backgroundSelected || "#334155",
+        },
+      ]}
+    >
+      <View style={styles.cardHeader}>
+        <Text style={[styles.clientName, { color: colors.text }]}>
+          {clienteNombre}
+        </Text>
+        <View style={[styles.badge, { backgroundColor: badgeConfig.bg }]}>
+          <Ionicons
+            name={badgeConfig.icon as any}
+            size={12}
+            color={badgeConfig.color}
+            style={{ marginRight: 4 }}
+          />
+          <Text style={[styles.badgeText, { color: badgeConfig.color }]}>
+            {badgeConfig.text}
+          </Text>
+        </View>
+      </View>
+
+      <Text style={[styles.serviceTitle, { color: colors.primary }]}>
+        Servicio: {item.servicio?.titulo_servicio || "General"}
+      </Text>
+
+      <View style={styles.detailRow}>
+        <Ionicons name="calendar-outline" size={14} color="#FFB74D" />
+        <Text style={[styles.detailText, { color: colors.textSecondary }]}>
+          Fecha: {formatearFecha(item.fechaTentativa)}
+        </Text>
+      </View>
+
+      <View style={styles.detailRow}>
+        <Ionicons name="time-outline" size={14} color="#FFB74D" />
+        <Text style={[styles.detailText, { color: colors.textSecondary }]}>
+          Franja Horaria: {item.franjaHoraria || "A coordinar"}
+        </Text>
+      </View>
+
+      <Text
+        style={[
+          styles.descripcion,
+          { color: colors.text, backgroundColor: colors.background },
+        ]}
+      >
+        "{item.descripcion || "Sin descripción proporcionada."}"
+      </Text>
+
+      {isPendiente && (
+        <View style={styles.actionsRow}>
+          <TouchableOpacity
+            style={[styles.actionBtn, styles.rejectBtn]}
+            onPress={() =>
+              onResponder(item.id || item._id, "RECHAZADO")
+            }
+            activeOpacity={0.8}
+          >
+            <Ionicons
+              name="close"
+              size={16}
+              color="#FFF"
+              style={{ marginRight: 4 }}
+            />
+            <Text style={styles.actionBtnText}>Rechazar</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[styles.actionBtn, styles.acceptBtn]}
+            onPress={() =>
+              onResponder(item.id || item._id, "ACEPTADO")
+            }
+            activeOpacity={0.8}
+          >
+            <Ionicons
+              name="checkmark"
+              size={16}
+              color="#121826"
+              style={{ marginRight: 4 }}
+            />
+            <Text
+              style={[
+                styles.actionBtnText,
+                { color: "#121826", fontWeight: "bold" },
+              ]}
+            >
+              Aceptar
+            </Text>
+          </TouchableOpacity>
+        </View>
+      )}
+    </View>
+  );
+});
+
 export default function SolicitudesProfesionalScreen() {
   const colors = useTheme();
   const router = useRouter();
@@ -47,7 +212,7 @@ export default function SolicitudesProfesionalScreen() {
     "PENDIENTE" | "ACEPTADO" | "RECHAZADO"
   >("PENDIENTE");
 
-  const fetchSolicitudesRecibidas = async () => {
+  const fetchSolicitudesRecibidas = useCallback(async () => {
     try {
       const response = await apiClient("/api/solicitudes/recibidas");
       if (response.ok) {
@@ -60,61 +225,72 @@ export default function SolicitudesProfesionalScreen() {
       setLoading(false);
       setRefreshing(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     fetchSolicitudesRecibidas();
-  }, []);
+  }, [fetchSolicitudesRecibidas]);
 
-  const onRefresh = () => {
+  const onRefresh = useCallback(() => {
     setRefreshing(true);
     fetchSolicitudesRecibidas();
-  };
+  }, [fetchSolicitudesRecibidas]);
 
-  const handleResponder = async (
-    id: string,
-    accion: "ACEPTADO" | "RECHAZADO",
-  ) => {
-    try {
-      const response = await apiClient(`/api/solicitudes/${id}/responder`, {
-        method: "PATCH",
-        body: JSON.stringify({ accion }),
-      });
+  const handleResponder = useCallback(
+    async (id: string, accion: "ACEPTADO" | "RECHAZADO") => {
+      try {
+        const response = await apiClient(`/api/solicitudes/${id}/responder`, {
+          method: "PATCH",
+          body: JSON.stringify({ accion }),
+        });
 
-      if (response.ok) {
-        Alert.alert(
-          "Éxito",
-          `La solicitud fue ${accion === "ACEPTADO" ? "aceptada" : "rechazada"} correctamente.`,
-        );
-        fetchSolicitudesRecibidas();
-      } else {
-        const err = await response.json();
-        Alert.alert(
-          "Error",
-          err.error || "No se pudo actualizar la solicitud.",
-        );
+        if (response.ok) {
+          Alert.alert(
+            "Éxito",
+            `La solicitud fue ${accion === "ACEPTADO" ? "aceptada" : "rechazada"} correctamente.`,
+          );
+          fetchSolicitudesRecibidas();
+        } else {
+          const err = await response.json();
+          Alert.alert(
+            "Error",
+            err.error || "No se pudo actualizar la solicitud.",
+          );
+        }
+      } catch (error) {
+        console.error("Error al responder solicitud:", error);
+        Alert.alert("Error de Red", "No se pudo conectar con el servidor.");
       }
-    } catch (error) {
-      console.error("Error al responder solicitud:", error);
-      Alert.alert("Error de Red", "No se pudo conectar con el servidor.");
-    }
-  };
+    },
+    [fetchSolicitudesRecibidas],
+  );
 
-  const formatearFecha = (fechaIso: string) => {
-    if (!fechaIso) return "Fecha no especificada";
-    const date = new Date(fechaIso);
-    const dia = String(date.getDate()).padStart(2, "0");
-    const mes = String(date.getMonth() + 1).padStart(2, "0");
-    const anio = date.getFullYear();
-    return `${dia}/${mes}/${anio}`;
-  };
+  const solicitudesFiltradas = useMemo(
+    () =>
+      solicitudes.filter((s) => {
+        if (filtroTab === "RECHAZADO") {
+          return s.estado === "RECHAZADO" || s.estado === "CANCELADA_AUTO";
+        }
+        return s.estado === filtroTab;
+      }),
+    [filtroTab, solicitudes],
+  );
 
-  const solicitudesFiltradas = solicitudes.filter((s) => {
-    if (filtroTab === "RECHAZADO") {
-      return s.estado === "RECHAZADO" || s.estado === "CANCELADA_AUTO";
-    }
-    return s.estado === filtroTab;
-  });
+  const renderItem = useCallback(
+    ({ item }: { item: SolicitudRecibida }) => (
+      <SolicitudRecibidaCard
+        solicitud={item}
+        colors={colors}
+        onResponder={handleResponder}
+      />
+    ),
+    [colors, handleResponder],
+  );
+
+  const keyExtractor = useCallback(
+    (item: SolicitudRecibida) => item.id || item._id,
+    [],
+  );
 
   if (loading && !refreshing) {
     return (
@@ -206,7 +382,7 @@ export default function SolicitudesProfesionalScreen() {
 
       <FlatList
         data={solicitudesFiltradas}
-        keyExtractor={(item) => item.id || item._id}
+        keyExtractor={keyExtractor}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -233,149 +409,12 @@ export default function SolicitudesProfesionalScreen() {
             </Text>
           </View>
         }
-        renderItem={({ item }) => {
-          const clienteNombre = item.cliente?.usuario
-            ? `${item.cliente.usuario.nombre} ${item.cliente.usuario.apellido}`
-            : "Cliente";
-
-          const isPendiente = item.estado === "PENDIENTE";
-
-          const badgeConfig =
-            item.estado === "ACEPTADO"
-              ? {
-                  text: "Aceptada",
-                  bg: "#34D39920",
-                  color: "#34D399",
-                  icon: "checkmark-circle-outline",
-                }
-              : item.estado === "RECHAZADO"
-                ? {
-                    text: "Rechazada",
-                    bg: "#F8717120",
-                    color: "#F87171",
-                    icon: "close-circle-outline",
-                  }
-                : item.estado === "CANCELADA_AUTO"
-                  ? {
-                      text: "Expirada (+48h)",
-                      bg: "#9CA3AF20",
-                      color: "#9CA3AF",
-                      icon: "alert-circle-outline",
-                    }
-                  : {
-                      text: "Pendiente",
-                      bg: "#FBBF2420",
-                      color: "#FBBF24",
-                      icon: "time-outline",
-                    };
-
-          return (
-            <View
-              style={[
-                styles.card,
-                {
-                  backgroundColor: colors.backgroundElement,
-                  borderColor: colors.backgroundSelected || "#334155",
-                },
-              ]}
-            >
-              <View style={styles.cardHeader}>
-                <Text style={[styles.clientName, { color: colors.text }]}>
-                  {clienteNombre}
-                </Text>
-                <View
-                  style={[styles.badge, { backgroundColor: badgeConfig.bg }]}
-                >
-                  <Ionicons
-                    name={badgeConfig.icon as any}
-                    size={12}
-                    color={badgeConfig.color}
-                    style={{ marginRight: 4 }}
-                  />
-                  <Text
-                    style={[styles.badgeText, { color: badgeConfig.color }]}
-                  >
-                    {badgeConfig.text}
-                  </Text>
-                </View>
-              </View>
-
-              <Text style={[styles.serviceTitle, { color: colors.primary }]}>
-                Servicio: {item.servicio?.titulo_servicio || "General"}
-              </Text>
-
-              <View style={styles.detailRow}>
-                <Ionicons name="calendar-outline" size={14} color="#FFB74D" />
-                <Text
-                  style={[styles.detailText, { color: colors.textSecondary }]}
-                >
-                  Fecha: {formatearFecha(item.fechaTentativa)}
-                </Text>
-              </View>
-
-              <View style={styles.detailRow}>
-                <Ionicons name="time-outline" size={14} color="#FFB74D" />
-                <Text
-                  style={[styles.detailText, { color: colors.textSecondary }]}
-                >
-                  Franja Horaria: {item.franjaHoraria || "A coordinar"}
-                </Text>
-              </View>
-
-              <Text
-                style={[
-                  styles.descripcion,
-                  { color: colors.text, backgroundColor: colors.background },
-                ]}
-              >
-                "{item.descripcion || "Sin descripción proporcionada."}"
-              </Text>
-
-              {isPendiente && (
-                <View style={styles.actionsRow}>
-                  <TouchableOpacity
-                    style={[styles.actionBtn, styles.rejectBtn]}
-                    onPress={() =>
-                      handleResponder(item.id || item._id, "RECHAZADO")
-                    }
-                    activeOpacity={0.8}
-                  >
-                    <Ionicons
-                      name="close"
-                      size={16}
-                      color="#FFF"
-                      style={{ marginRight: 4 }}
-                    />
-                    <Text style={styles.actionBtnText}>Rechazar</Text>
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    style={[styles.actionBtn, styles.acceptBtn]}
-                    onPress={() =>
-                      handleResponder(item.id || item._id, "ACEPTADO")
-                    }
-                    activeOpacity={0.8}
-                  >
-                    <Ionicons
-                      name="checkmark"
-                      size={16}
-                      color="#121826"
-                      style={{ marginRight: 4 }}
-                    />
-                    <Text
-                      style={[
-                        styles.actionBtnText,
-                        { color: "#121826", fontWeight: "bold" },
-                      ]}
-                    >
-                      Aceptar
-                    </Text>
-                  </TouchableOpacity>
-                </View>
-              )}
-            </View>
-          );
-        }}
+        renderItem={renderItem}
+        initialNumToRender={8}
+        maxToRenderPerBatch={8}
+        windowSize={7}
+        updateCellsBatchingPeriod={50}
+        removeClippedSubviews={Platform.OS === "android"}
       />
     </View>
   );

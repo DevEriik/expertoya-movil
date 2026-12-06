@@ -1,19 +1,23 @@
-import ProfilePreviewModal from "@/components/ProfilePreviewModal";
 import { Ionicons } from "@/components/ui/VectorIcons";
+import UserAvatar from "@/components/UserAvatar";
 import { useAccessibility } from "@/context/AccessibilityContext";
 import { useAuth } from "@/context/AuthContext";
 import { useTheme } from "@/hooks/use-theme";
 import { useLocation } from "@/hooks/useLocation";
-import { useRouter } from "@/navigation/routerCompat";
-import { ServicioPublicadoItem } from "@/types/service";
+import { useSolicitudesRealtime } from "@/hooks/useSolicitudesRealtime";
+import { useIsFocused, useRouter } from "@/navigation/routerCompat";
 import { apiClient } from "@/utils/api";
 import { isProfesional } from "@/utils/roles";
-import { getPublicServicesByProfessionalId } from "@/utils/servicesStorage";
+import {
+  getSolicitudesRealtimeEstado,
+  type SolicitudesRealtimeEstado,
+} from "@/utils/solicitudesRealtime";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Animated,
-  Image,
+  AppState,
+  InteractionManager,
   Platform,
   Pressable,
   RefreshControl,
@@ -22,8 +26,14 @@ import {
   Text,
   View,
 } from "react-native";
+import type { AppStateStatus } from "react-native";
 import { HeroIA } from "../../components/inicio/HeroIA";
 import { PagosSeguros } from "../../components/inicio/pagosSeguros";
+
+// El modal de perfil arrastra calendario y servicios: se evalúa al abrirlo.
+const ProfilePreviewModal = React.lazy(
+  () => import("@/components/ProfilePreviewModal"),
+);
 
 interface ProfesionItem {
   _id: string;
@@ -162,20 +172,37 @@ export default function InicioScreen() {
   const colors = useTheme();
   const { isDarkMode, scaleFont } = useAccessibility();
   const { usuario } = useAuth();
-  const { coords } = useLocation();
+  const { coords, getCurrentLocation } = useLocation();
+
+  const isFocused = useIsFocused();
+  const [appActiva, setAppActiva] = useState(
+    () => AppState.currentState === "active",
+  );
+  const appStateRef = useRef<AppStateStatus>(AppState.currentState);
+  const isFocusedRef = useRef(isFocused);
+  isFocusedRef.current = isFocused;
 
   const [refreshing, setRefreshing] = useState(false);
   const [oficios, setOficios] = useState<ProfesionItem[]>(OFICIOS_FALLBACK);
   const [destacados, setDestacados] = useState<ProfesionalDestacado[]>([]);
   const [loadingPros, setLoadingPros] = useState(true);
+  const [actualizando, setActualizando] = useState(false);
   const [solicitudesPendientes, setSolicitudesPendientes] = useState<number>(0);
+  const [realtimeConectado, setRealtimeConectado] = useState(
+    () => getSolicitudesRealtimeEstado() === "connected",
+  );
+
+  const cargandoRef = useRef(false);
+  const realtimeConectadoRef = useRef(realtimeConectado);
+  realtimeConectadoRef.current = realtimeConectado;
+  const contadorInicializadoRef = useRef(false);
+  const recargaPendienteRef = useRef(false);
+  const coordsRef = useRef(coords);
+  coordsRef.current = coords;
 
   const [selectedPro, setSelectedPro] = useState<ProfesionalDestacado | null>(
     null,
   );
-  const [selectedProServices, setSelectedProServices] = useState<
-    ServicioPublicadoItem[]
-  >([]);
   const [showProModal, setShowProModal] = useState(false);
 
   const fadeAnim = useRef(new Animated.Value(0)).current;
@@ -199,70 +226,110 @@ export default function InicioScreen() {
     if (!usuarioEsProfesional) return;
     try {
       const solRes = await apiClient("/api/solicitudes/recibidas");
-      if (solRes.ok) {
-        const solData = await solRes.json();
-        const listaSol = Array.isArray(solData?.data ?? solData)
-          ? (solData?.data ?? solData)
-          : [];
-        const pendientes = listaSol.filter(
-          (s: any) => String(s?.estado || "").toUpperCase() === "PENDIENTE",
-        ).length;
-        setSolicitudesPendientes(pendientes);
-      }
+      if (!solRes.ok) return;
+      const solData = await solRes.json();
+      const listaSol = Array.isArray(solData?.data ?? solData)
+        ? (solData?.data ?? solData)
+        : [];
+      const pendientes = listaSol.filter(
+        (s: any) => String(s?.estado || "").toUpperCase() === "PENDIENTE",
+      ).length;
+      contadorInicializadoRef.current = true;
+      setSolicitudesPendientes(pendientes);
     } catch {
       // Mantiene el último valor conocido sin romper la UI
     }
   }, [usuarioEsProfesional]);
 
   const cargarDatosHome = useCallback(async () => {
-    setLoadingPros(true);
-    try {
-      const profRes = await apiClient("/api/profesiones");
-      if (profRes.ok) {
-        const data = await profRes.json();
-        const lista = data?.data ?? data;
-        if (Array.isArray(lista) && lista.length > 0) {
-          setOficios(lista.slice(0, 8));
-        }
-      }
-
-      const params = new URLSearchParams();
-      if (coords?.lat && coords?.lng) {
-        params.append("lat", String(coords.lat));
-        params.append("lng", String(coords.lng));
-      }
-      const query = params.toString() ? `?${params.toString()}` : "";
-      const prosRes = await apiClient(`/api/profesionales/buscar${query}`);
-      if (prosRes.ok) {
-        const data = await prosRes.json();
-        const lista: ProfesionalDestacado[] = Array.isArray(data?.data ?? data)
-          ? (data?.data ?? data)
-          : [];
-
-        const ordenados = [...lista]
-          .filter((p) => p?.usuario?._id !== usuario?.id)
-          .sort((a, b) => {
-            const verA =
-              a.matriculaVerificada || a.verificado || a.matricula ? 1 : 0;
-            const verB =
-              b.matriculaVerificada || b.verificado || b.matricula ? 1 : 0;
-            if (verB !== verA) return verB - verA;
-            const calA = a.usuario?.calificacionPromedio ?? 0;
-            const calB = b.usuario?.calificacionPromedio ?? 0;
-            return calB - calA;
-          })
-          .slice(0, 8);
-
-        setDestacados(ordenados);
-      }
-
-      await actualizarContadorSolicitudes();
-    } catch (error) {
-      console.error("Error cargando datos del Home:", error);
-    } finally {
-      setLoadingPros(false);
+    if (cargandoRef.current) {
+      // Si las coordenadas llegan mientras el primer fetch está en vuelo,
+      // repetimos la carga al terminar para refinar los resultados.
+      recargaPendienteRef.current = true;
+      return;
     }
-  }, [actualizarContadorSolicitudes, coords?.lat, coords?.lng, usuario?.id]);
+    cargandoRef.current = true;
+    setActualizando(true);
+
+    const ultimasCoords = coordsRef.current;
+    const params = new URLSearchParams();
+    if (ultimasCoords?.lat && ultimasCoords?.lng) {
+      params.append("lat", String(ultimasCoords.lat));
+      params.append("lng", String(ultimasCoords.lng));
+    }
+    const query = params.toString() ? `?${params.toString()}` : "";
+
+    const cargarOficios = async () => {
+      const profRes = await apiClient("/api/profesiones");
+      if (!profRes.ok) return;
+      const data = await profRes.json();
+      const lista = data?.data ?? data;
+      if (Array.isArray(lista) && lista.length > 0) {
+        setOficios(lista.slice(0, 8));
+      }
+    };
+
+    const cargarDestacados = async () => {
+      const prosRes = await apiClient(`/api/profesionales/buscar${query}`);
+      if (!prosRes.ok) return;
+      const data = await prosRes.json();
+      const lista: ProfesionalDestacado[] = Array.isArray(data?.data ?? data)
+        ? (data?.data ?? data)
+        : [];
+
+      const ordenados = [...lista]
+        .filter((p) => p?.usuario?._id !== usuario?.id)
+        .sort((a, b) => {
+          const verA =
+            a.matriculaVerificada || a.verificado || a.matricula ? 1 : 0;
+          const verB =
+            b.matriculaVerificada || b.verificado || b.matricula ? 1 : 0;
+          if (verB !== verA) return verB - verA;
+          const calA = a.usuario?.calificacionPromedio ?? 0;
+          const calB = b.usuario?.calificacionPromedio ?? 0;
+          return calB - calA;
+        })
+        .slice(0, 8);
+
+      setDestacados(ordenados);
+    };
+
+    // Las tres cargas son independientes: si una falla, las demás se muestran
+    // igual y el Home no queda bloqueado.
+    const tareas: Promise<unknown>[] = [cargarOficios(), cargarDestacados()];
+
+    // El contador completo solo se pide por red si el socket no está
+    // conectado o si todavía no tenemos un valor inicial.
+    if (
+      usuarioEsProfesional &&
+      (!realtimeConectadoRef.current || !contadorInicializadoRef.current)
+    ) {
+      tareas.push(actualizarContadorSolicitudes());
+    }
+
+    const resultados = await Promise.allSettled(tareas);
+    resultados.forEach((resultado, index) => {
+      if (resultado.status === "rejected") {
+        console.warn(
+          `Home: falló la carga parcial #${index}`,
+          resultado.reason,
+        );
+      }
+    });
+
+    setLoadingPros(false);
+    setActualizando(false);
+    cargandoRef.current = false;
+
+    if (recargaPendienteRef.current) {
+      recargaPendienteRef.current = false;
+      void cargarDatosHome();
+    }
+  }, [
+    actualizarContadorSolicitudes,
+    usuario?.id,
+    usuarioEsProfesional,
+  ]);
 
   useEffect(() => {
     Animated.parallel([
@@ -281,16 +348,77 @@ export default function InicioScreen() {
 
   useEffect(() => {
     cargarDatosHome();
-  }, [cargarDatosHome]);
+  }, [cargarDatosHome, coords?.lat, coords?.lng]);
 
-  // Actualización en vivo de solicitudes recibidas para el profesional
+  // Carga silenciosa: solo consulta el GPS si el permiso ya estaba concedido.
+  // Se difiere para no competir con el primer render ni abrir diálogos.
+  useEffect(() => {
+    if (!isFocused) return;
+
+    const task = InteractionManager.runAfterInteractions(() => {
+      void getCurrentLocation({ requestPermission: false });
+    });
+
+    return () => task.cancel();
+  }, [getCurrentLocation, isFocused]);
+
+  // Contador de pendientes en tiempo real a través del socket compartido:
+  // no descarga la lista completa de solicitudes.
+  useSolicitudesRealtime({
+    enabled: usuarioEsProfesional,
+    onContador: (pendientes) => {
+      contadorInicializadoRef.current = true;
+      setSolicitudesPendientes(pendientes);
+    },
+    onEstado: (estado: SolicitudesRealtimeEstado) => {
+      setRealtimeConectado(estado === "connected");
+    },
+  });
+
+  // Respaldo únicamente cuando el socket está caído, la pantalla está
+  // enfocada y la app está en foreground.
   useEffect(() => {
     if (!usuarioEsProfesional) return;
+    if (!isFocused || !appActiva || realtimeConectado) return;
+
+    void actualizarContadorSolicitudes();
     const interval = setInterval(() => {
-      actualizarContadorSolicitudes();
-    }, 15000);
+      void actualizarContadorSolicitudes();
+    }, 60_000);
+
     return () => clearInterval(interval);
-  }, [actualizarContadorSolicitudes, usuarioEsProfesional]);
+  }, [
+    actualizarContadorSolicitudes,
+    appActiva,
+    isFocused,
+    realtimeConectado,
+    usuarioEsProfesional,
+  ]);
+
+  // Al volver a foreground se refresca el Home; en background no se hace nada.
+  useEffect(() => {
+    const subscription = AppState.addEventListener(
+      "change",
+      (next: AppStateStatus) => {
+        const estabaActiva = appStateRef.current === "active";
+        appStateRef.current = next;
+        setAppActiva(next === "active");
+
+        if (next === "active" && !estabaActiva && isFocusedRef.current) {
+          void getCurrentLocation({ requestPermission: false });
+          void cargarDatosHome();
+          if (usuarioEsProfesional) void actualizarContadorSolicitudes();
+        }
+      },
+    );
+
+    return () => subscription.remove();
+  }, [
+    actualizarContadorSolicitudes,
+    cargarDatosHome,
+    getCurrentLocation,
+    usuarioEsProfesional,
+  ]);
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -305,11 +433,11 @@ export default function InicioScreen() {
     });
   };
 
-  const handleOpenProPreview = async (pro: ProfesionalDestacado) => {
+  const handleOpenProPreview = (pro: ProfesionalDestacado) => {
+    // El modal se abre al instante con los datos de la tarjeta; los servicios
+    // públicos se cargan bajo demanda dentro del modal.
     setSelectedPro(pro);
     setShowProModal(true);
-    const srvs = await getPublicServicesByProfessionalId(pro._id);
-    setSelectedProServices(srvs);
   };
 
   const renderOficiosSection = () => (
@@ -424,9 +552,12 @@ export default function InicioScreen() {
               : "Mejor valorados en Alto Valle"}
           </Text>
         </View>
+        {actualizando && destacados.length > 0 && (
+          <ActivityIndicator size="small" color={accentPrimary} />
+        )}
       </View>
 
-      {loadingPros ? (
+      {loadingPros && destacados.length === 0 ? (
         <View style={styles.proLoaderBox}>
           <ActivityIndicator size="small" color={accentPrimary} />
           <Text style={[styles.loaderText, { color: textMuted }]}>
@@ -461,16 +592,6 @@ export default function InicioScreen() {
             const oficioPrincipal =
               pro.profesiones?.[0]?.nombre || "Profesional";
             const calificacion = pro.usuario?.calificacionPromedio ?? 5.0;
-            const avatarUri =
-              pro.usuario.fotoPerfil &&
-              !(
-                Platform.OS === "web" &&
-                pro.usuario.fotoPerfil.startsWith("file://")
-              )
-                ? pro.usuario.fotoPerfil
-                : `https://ui-avatars.com/api/?name=${encodeURIComponent(
-                    `${pro.usuario.nombre} ${pro.usuario.apellido}`,
-                  )}&background=FF8C00&color=fff`;
 
             return (
               <AnimatedScaleCard
@@ -485,7 +606,12 @@ export default function InicioScreen() {
                 ]}
               >
                 <View style={styles.proCardTop}>
-                  <Image source={{ uri: avatarUri }} style={styles.proAvatar} />
+                  <UserAvatar
+                    uri={pro.usuario.fotoPerfil}
+                    name={`${pro.usuario.nombre} ${pro.usuario.apellido}`}
+                    size={48}
+                    style={styles.proAvatar}
+                  />
                   <View
                     style={[
                       styles.proRatingPill,
@@ -789,27 +915,28 @@ export default function InicioScreen() {
       )}
 
       {selectedPro && (
-        <ProfilePreviewModal
-          visible={showProModal}
-          onClose={() => setShowProModal(false)}
-          profesionalId={selectedPro._id}
-          nombre={selectedPro.usuario.nombre}
-          apellido={selectedPro.usuario.apellido}
-          fotoPerfil={selectedPro.usuario.fotoPerfil}
-          bio={selectedPro.descripcion ?? selectedPro.descripcion_perfil ?? ""}
-          aniosExperiencia={
-            selectedPro.experiencia != null
-              ? String(selectedPro.experiencia)
-              : selectedPro.aniosExperiencia != null
-                ? String(selectedPro.aniosExperiencia)
-                : undefined
-          }
-          horarios={selectedPro.horarios}
-          zonasCobertura={selectedPro.usuario.ubicacion?.direccion}
-          oficiosNombres={selectedPro.profesiones.map((p) => p.nombre)}
-          calificacion={selectedPro.usuario.calificacionPromedio}
-          servicios={selectedProServices}
-        />
+        <React.Suspense fallback={null}>
+          <ProfilePreviewModal
+            visible={showProModal}
+            onClose={() => setShowProModal(false)}
+            profesionalId={selectedPro._id}
+            nombre={selectedPro.usuario.nombre}
+            apellido={selectedPro.usuario.apellido}
+            fotoPerfil={selectedPro.usuario.fotoPerfil}
+            bio={selectedPro.descripcion ?? selectedPro.descripcion_perfil}
+            aniosExperiencia={
+              selectedPro.experiencia != null
+                ? String(selectedPro.experiencia)
+                : selectedPro.aniosExperiencia != null
+                  ? String(selectedPro.aniosExperiencia)
+                  : undefined
+            }
+            horarios={selectedPro.horarios}
+            zonasCobertura={selectedPro.usuario.ubicacion?.direccion}
+            oficiosNombres={selectedPro.profesiones.map((p) => p.nombre)}
+            calificacion={selectedPro.usuario.calificacionPromedio}
+          />
+        </React.Suspense>
       )}
     </ScrollView>
   );

@@ -1,12 +1,24 @@
 
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { io, Socket } from 'socket.io-client';
-import { ImagePicker } from '@/utils/mediaPicker';
 import { Alert, Platform } from 'react-native';
 import { apiClient, API_URL } from '@/utils/api';
 import { createFormDataFile } from '@/utils/fileUpload';
 import { MensajeChatModel, VideoCallInvitation } from '@/types/chat';
 import { setActiveChatSolicitudId } from '@/components/GlobalIncomingCallListener';
+import {
+  getCachedChatMessagesSync,
+  readCachedChatMessages,
+  writeCachedChatMessages,
+} from '@/utils/chatMessageCache';
+import { notifyConversationActivity } from '@/utils/chatStorage';
+
+type ImagePickerModule = typeof import('@/utils/mediaPicker').ImagePicker;
+
+// El selector de imágenes se carga solo al adjuntar una foto en el chat.
+function loadImagePicker(): ImagePickerModule {
+  return require('@/utils/mediaPicker').ImagePicker;
+}
 
 interface UseChatSocketParams {
   solicitudId: string;
@@ -18,8 +30,17 @@ const isUUID = (str: string) =>
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(str);
 
 export const useChatSocket = ({ solicitudId, userId, token }: UseChatSocketParams) => {
-  const [mensajes, setMensajes] = useState<MensajeChatModel[]>([]);
-  const [cargando, setCargando] = useState<boolean>(true);
+  // La caché en memoria permite pintar el chat al instante dentro de la misma
+  // sesión. Si no existe, el skeleton permanece hasta resolver la carga.
+  const [initialCache] = useState<MensajeChatModel[] | null>(() =>
+    getCachedChatMessagesSync(userId, solicitudId),
+  );
+  const [mensajes, setMensajes] = useState<MensajeChatModel[]>(
+    () => initialCache ?? [],
+  );
+  const [cargando, setCargando] = useState<boolean>(() => initialCache === null);
+  const [actualizando, setActualizando] = useState<boolean>(false);
+  const [errorCarga, setErrorCarga] = useState<string | null>(null);
   const [bloqueado, setBloqueado] = useState<boolean>(false);
   const [bloqueoInfo, setBloqueoInfo] = useState<{
     id?: string;
@@ -36,26 +57,63 @@ export const useChatSocket = ({ solicitudId, userId, token }: UseChatSocketParam
   const socketRef = useRef<Socket | null>(null);
   const typingSafetyTimeoutRef = useRef<any>(null);
   const typingDebounceTimeoutRef = useRef<any>(null);
+  const mensajesRef = useRef<MensajeChatModel[]>(initialCache ?? []);
+  const solicitudIdRef = useRef(solicitudId);
 
   const esSolicitudReal = isUUID(solicitudId);
 
-  const cargarHistorial = useCallback(async () => {
+  useEffect(() => {
+    mensajesRef.current = mensajes;
+  }, [mensajes]);
+
+  useEffect(() => {
+    solicitudIdRef.current = solicitudId;
+  }, [solicitudId]);
+
+  // Al cambiar de conversación se descarta el estado anterior antes de leer
+  // caché o pedir el historial, evitando mensajes o vacíos de otro chat.
+  useEffect(() => {
+    const cached = getCachedChatMessagesSync(userId, solicitudId);
+    const next = cached ?? [];
+    mensajesRef.current = next;
+    setMensajes(next);
+    setCargando(cached === null);
+    setActualizando(false);
+    setErrorCarga(null);
+  }, [solicitudId, userId]);
+
+  const cargarHistorial = useCallback(async (options?: { mostrarCargando?: boolean }) => {
     if (!solicitudId) return;
 
     if (!esSolicitudReal) {
       setCargando(false);
+      setActualizando(false);
       return;
     }
 
+    const requestSolicitudId = solicitudId;
+    const mostrarCargando =
+      options?.mostrarCargando ?? mensajesRef.current.length === 0;
+
     try {
-      setCargando(true);
+      if (mostrarCargando) {
+        setCargando(true);
+      } else {
+        setActualizando(true);
+      }
+      setErrorCarga(null);
+
       const res = await apiClient(`/api/chat/${solicitudId}/mensajes`);
+      if (solicitudIdRef.current !== requestSolicitudId) return;
+
       if (!res.ok) {
-        const errorData = await res.json();
-        throw new Error(errorData.error || 'Error al obtener mensajes');
+        const errorData = await res.json().catch(() => null);
+        throw new Error(errorData?.error || 'Error al obtener mensajes');
       }
 
       const data = await res.json();
+      if (solicitudIdRef.current !== requestSolicitudId) return;
+
       const { mensajes: histMensajes, bloqueado: estaBloqueado, estado_solicitud } = data;
 
       const formateados: MensajeChatModel[] = (histMensajes || []).map((m: MensajeChatModel) => ({
@@ -63,31 +121,80 @@ export const useChatSocket = ({ solicitudId, userId, token }: UseChatSocketParam
         status: m.leido ? 'LEIDO' : 'ENTREGADO',
       }));
 
-      setMensajes(formateados);
+      // Conservamos los envíos optimistas que todavía no llegaron al backend
+      // para no hacerlos desaparecer al revalidar el historial.
+      setMensajes((prev) => {
+        const pendientes = prev.filter(
+          (m) =>
+            m.status === 'ENVIANDO' &&
+            !formateados.some((hist) => hist.id === m.id),
+        );
+        return pendientes.length > 0 ? [...formateados, ...pendientes] : formateados;
+      });
       setBloqueado(Boolean(estaBloqueado));
       if (data.bloqueo_info) {
         setBloqueoInfo(data.bloqueo_info);
       }
       setEstadoSolicitud(estado_solicitud || '');
+      setErrorCarga(null);
     } catch (err: any) {
+      if (solicitudIdRef.current !== requestSolicitudId) return;
+
       console.error('Error al cargar historial del chat:', err.message);
+      setErrorCarga(
+        mensajesRef.current.length === 0
+          ? 'No pudimos cargar los mensajes.'
+          : 'No se pudieron actualizar los mensajes.',
+      );
     } finally {
-      setCargando(false);
+      if (solicitudIdRef.current === requestSolicitudId) {
+        setCargando(false);
+        setActualizando(false);
+      }
     }
   }, [solicitudId, esSolicitudReal]);
 
   useEffect(() => {
     if (!solicitudId || !token || !userId) {
       setCargando(false);
+      setActualizando(false);
       return;
     }
 
     if (!esSolicitudReal) {
       setCargando(false);
+      setActualizando(false);
       return;
     }
 
-    cargarHistorial();
+    // Si la caché síncrona no existe, el skeleton debe seguir visible incluso
+    // cuando el efecto se re-ejecuta al hidratarse el token.
+    const cachedSync = getCachedChatMessagesSync(userId, solicitudId);
+    setCargando(cachedSync === null && mensajesRef.current.length === 0);
+    setActualizando(false);
+    setErrorCarga(null);
+
+    let cancelled = false;
+
+    // Apertura instantánea: los últimos mensajes guardados se pintan antes de
+    // revalidar el historial en segundo plano.
+    const hydrateFromCache = async () => {
+      const cached = await readCachedChatMessages(userId, solicitudId);
+      if (cancelled) return;
+
+      if (cached.length > 0) {
+        setMensajes((prev) => (prev.length > 0 ? prev : cached));
+        setCargando(false);
+        setErrorCarga(null);
+      }
+
+      await cargarHistorial({
+        mostrarCargando:
+          cached.length === 0 && mensajesRef.current.length === 0,
+      });
+    };
+
+    void hydrateFromCache();
 
     const socket = io(API_URL, {
       auth: { token },
@@ -98,7 +205,9 @@ export const useChatSocket = ({ solicitudId, userId, token }: UseChatSocketParam
     setActiveChatSolicitudId(solicitudId);
 
     socket.on('connect', () => {
-      console.log('🟢 Socket conectado a la sala de chat');
+      if (__DEV__) {
+        console.log('🟢 Socket conectado a la sala de chat');
+      }
       socket.emit('join_solicitud', { solicitud_id: solicitudId });
     });
 
@@ -168,6 +277,21 @@ export const useChatSocket = ({ solicitudId, userId, token }: UseChatSocketParam
 
         return [...prev, { ...nuevoMsg, status: 'ENTREGADO' }];
       });
+
+      if (nuevoMsg.remitente_id !== userId) {
+        notifyConversationActivity({
+          chatId: solicitudId,
+          kind: 'read',
+        });
+      }
+
+      notifyConversationActivity({
+        chatId: nuevoMsg.solicitud_id || solicitudId,
+        kind: 'message',
+        text: nuevoMsg.contenido,
+        timestamp: nuevoMsg.enviado_en,
+        senderId: nuevoMsg.remitente_id,
+      });
     });
 
     socket.on('usuario_escribiendo', (data: { solicitud_id: string; usuario_id: string }) => {
@@ -228,7 +352,12 @@ export const useChatSocket = ({ solicitudId, userId, token }: UseChatSocketParam
     });
 
     socket.on('call:invite', (invitation: VideoCallInvitation) => {
-      console.log('📞 [useChatSocket] Invitación de llamada recibida:', invitation);
+      if (__DEV__) {
+        console.log(
+          '📞 [useChatSocket] Invitación de llamada recibida:',
+          invitation,
+        );
+      }
       setLlamadaEntrante(invitation);
     });
 
@@ -264,12 +393,25 @@ export const useChatSocket = ({ solicitudId, userId, token }: UseChatSocketParam
     });
 
     return () => {
+      cancelled = true;
       setActiveChatSolicitudId(null);
       if (typingSafetyTimeoutRef.current) clearTimeout(typingSafetyTimeoutRef.current);
       if (typingDebounceTimeoutRef.current) clearTimeout(typingDebounceTimeoutRef.current);
       socket.disconnect();
     };
   }, [solicitudId, token, userId, esSolicitudReal, cargarHistorial]);
+
+  // Persistimos solo los últimos mensajes de forma diferida para no escribir
+  // en cada actualización de estado del socket.
+  useEffect(() => {
+    if (!esSolicitudReal || !userId || !solicitudId) return;
+
+    const timeout = setTimeout(() => {
+      void writeCachedChatMessages(userId, solicitudId, mensajes);
+    }, 400);
+
+    return () => clearTimeout(timeout);
+  }, [mensajes, userId, solicitudId, esSolicitudReal]);
 
   const notificarEscribiendo = useCallback(() => {
     if (!socketRef.current || bloqueado || !esSolicitudReal) return;
@@ -344,6 +486,7 @@ export const useChatSocket = ({ solicitudId, userId, token }: UseChatSocketParam
     }
 
     try {
+      const ImagePicker = loadImagePicker();
       const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (!permission.granted) {
         Alert.alert('Permiso requerido', 'Se requiere acceso al carrete de fotos.');
@@ -650,6 +793,8 @@ export const useChatSocket = ({ solicitudId, userId, token }: UseChatSocketParam
     setSalaUrlActiva,
     mensajes,
     cargando,
+    actualizando,
+    errorCarga,
     bloqueado,
     bloqueoInfo,
     estadoSolicitud,
