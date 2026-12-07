@@ -3,14 +3,16 @@ import {
   paleta,
   type IconName,
 } from "@/components/solicitudes/ui";
+import { SkeletonHistorySummary } from "@/components/skeletons/ScreenSkeletons";
 import { useAccessibility } from "@/context/AccessibilityContext";
 import { type Solicitud, useSolicitudes } from "@/hooks/useSolicitudes";
 import { useSolicitudesRealtime } from "@/hooks/useSolicitudesRealtime";
+import { useTheme } from "@/hooks/use-theme";
 import { Ionicons } from '@/components/ui/VectorIcons';
 import { useFocusEffect, useRouter } from '@/navigation/routerCompat';
+import { peekCachedJson } from "@/utils/apiCache";
 import { useCallback, useState } from "react";
 import {
-  ActivityIndicator,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -24,10 +26,19 @@ import {
  */
 export default function HistorialSolicitudesCard() {
   const router = useRouter();
-  const { isDarkMode: isDark } = useAccessibility();
+  const { isDarkMode: isDark, highContrast } = useAccessibility();
+  const colors = useTheme();
   const c = paleta(isDark);
   const { obtenerMisSolicitudes } = useSolicitudes();
-  const [items, setItems] = useState<Solicitud[] | null>(null);
+  const cachedSolicitudes = peekCachedJson<
+    Solicitud[] | { data?: Solicitud[] }
+  >("/api/solicitudes/mias");
+  const cachedItems = Array.isArray(cachedSolicitudes)
+    ? cachedSolicitudes
+    : (cachedSolicitudes?.data ?? null);
+  const [items, setItems] = useState<Solicitud[] | null>(
+    () => cachedItems,
+  );
 
   const cargar = useCallback(() => {
     obtenerMisSolicitudes()
@@ -85,7 +96,12 @@ export default function HistorialSolicitudesCard() {
       </View>
 
       {items === null ? (
-        <ActivityIndicator color={c.naranja} style={{ marginVertical: 16 }} />
+        <SkeletonHistorySummary
+          bare
+          colors={colors}
+          isDark={isDark}
+          highContrast={highContrast}
+        />
       ) : total === 0 ? (
         <>
           <Text style={[styles.texto, { color: c.suave }]}>
