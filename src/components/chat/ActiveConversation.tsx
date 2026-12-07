@@ -1,3 +1,4 @@
+import { SkeletonInline } from "@/components/ui/Skeleton";
 import { Ionicons } from "@/components/ui/VectorIcons";
 import UserAvatar from "@/components/UserAvatar";
 import { useAccessibility } from "@/context/AccessibilityContext";
@@ -1725,9 +1726,10 @@ export const ActiveConversation: React.FC<Props> = ({
             )}
           </View>
           {isRefreshing && (
-            <ActivityIndicator
-              size="small"
-              color="#FF8C00"
+            <SkeletonInline
+              color={colors.backgroundSelected}
+              width={44}
+              height={6}
               style={styles.headerRefreshIndicator}
             />
           )}
