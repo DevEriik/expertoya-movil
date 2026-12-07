@@ -1,5 +1,6 @@
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
+  AccessibilityInfo,
   Animated,
   Easing,
   Platform,
@@ -85,4 +86,146 @@ export function SkeletonBlock({
       ]}
     />
   );
+}
+
+interface SkeletonCircleProps {
+  color: string;
+  size: number;
+  style?: StyleProp<ViewStyle>;
+}
+
+/** Bloque circular para avatares, íconos y badges. */
+export function SkeletonCircle({ color, size, style }: SkeletonCircleProps) {
+  return (
+    <SkeletonBlock
+      color={color}
+      width={size}
+      height={size}
+      borderRadius={size / 2}
+      style={style}
+    />
+  );
+}
+
+interface SkeletonTextProps {
+  color: string;
+  lines?: number;
+  lineHeight?: number;
+  gap?: number;
+  lastLineWidth?: number | `${number}%`;
+  style?: StyleProp<ViewStyle>;
+}
+
+/** Varias líneas de texto simulado con la última más corta. */
+export function SkeletonText({
+  color,
+  lines = 3,
+  lineHeight = 12,
+  gap = 8,
+  lastLineWidth = "62%",
+  style,
+}: SkeletonTextProps) {
+  return (
+    <View style={[{ gap }, style]}>
+      {Array.from({ length: lines }).map((_, index) => (
+        <SkeletonBlock
+          key={index}
+          color={color}
+          width={index === lines - 1 ? lastLineWidth : "100%"}
+          height={lineHeight}
+        />
+      ))}
+    </View>
+  );
+}
+
+interface SkeletonCardShellProps {
+  children: React.ReactNode;
+  backgroundColor: string;
+  borderColor: string;
+  style?: StyleProp<ViewStyle>;
+  padding?: number;
+  borderRadius?: number;
+}
+
+/** Superficie base de una tarjeta skeleton. */
+export function SkeletonCardShell({
+  children,
+  backgroundColor,
+  borderColor,
+  style,
+  padding = 16,
+  borderRadius = 16,
+}: SkeletonCardShellProps) {
+  return (
+    <View
+      style={[
+        {
+          backgroundColor,
+          borderColor,
+          borderWidth: 1,
+          borderRadius,
+          padding,
+        },
+        style,
+      ]}
+    >
+      {children}
+    </View>
+  );
+}
+
+interface SkeletonInlineProps {
+  color: string;
+  width?: number | `${number}%`;
+  height?: number;
+  style?: StyleProp<ViewStyle>;
+  enabled?: boolean;
+}
+
+/**
+ * Barra shimmer compacta para refrescos no bloqueantes. No reemplaza
+ * contenido: se usa en headers o banners mientras los datos siguen visibles.
+ */
+export function SkeletonInline({
+  color,
+  width = "100%",
+  height = 6,
+  style,
+  enabled = true,
+}: SkeletonInlineProps) {
+  return (
+    <SkeletonPulse enabled={enabled} style={style}>
+      <SkeletonBlock color={color} width={width} height={height} />
+    </SkeletonPulse>
+  );
+}
+
+/** Respeta la preferencia del sistema de reducir movimiento. */
+export function useReducedMotion() {
+  const [reduceMotion, setReduceMotion] = useState(false);
+
+  useEffect(() => {
+    let mounted = true;
+
+    AccessibilityInfo.isReduceMotionEnabled()
+      .then((enabled) => {
+        if (mounted) setReduceMotion(enabled);
+      })
+      .catch(() => {
+        // Si la plataforma no expone la preferencia, se mantiene animado.
+      });
+
+    const subscription = AccessibilityInfo.addEventListener(
+      "reduceMotionChanged",
+      setReduceMotion,
+    );
+
+    return () => {
+      mounted = false;
+      subscription.remove();
+    };
+  }, []);
+
+  return reduceMotion;
 }
