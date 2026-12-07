@@ -19,6 +19,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import ConfirmDeleteModal from "@/components/ConfirmDeleteModal";
+import { SkeletonForm } from "@/components/skeletons/ScreenSkeletons";
 import { useAccessibility } from "@/context/AccessibilityContext";
 import { useTheme } from "@/hooks/use-theme";
 import { OficioOption } from "@/types/service";
@@ -126,7 +127,7 @@ export default function CreateServiceModal() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const colors = useTheme();
-  const { isDarkMode: isDark } = useAccessibility();
+  const { isDarkMode: isDark, highContrast } = useAccessibility();
 
   const params = useLocalSearchParams<{ serviceId?: string }>();
   const isEditing = Boolean(params.serviceId);
@@ -910,19 +911,14 @@ export default function CreateServiceModal() {
           </View>
 
           {isLoadingData ? (
-            <View style={styles.loadingContainer}>
-              <ActivityIndicator
-                size="large"
-                color={isDark ? "#FFB74D" : "#FF8C00"}
+            <View style={styles.scrollContent}>
+              <SkeletonForm
+                colors={colors}
+                isDark={isDark}
+                highContrast={highContrast}
+                fields={5}
+                style={{ padding: 16 }}
               />
-              <Text
-                style={[
-                  styles.loadingText,
-                  { color: isDark ? "#94A3B8" : "#475569" },
-                ]}
-              >
-                Cargando información del servicio...
-              </Text>
             </View>
           ) : (
             <ScrollView

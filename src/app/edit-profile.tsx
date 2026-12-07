@@ -1,5 +1,5 @@
 import { useFocusEffect, useRouter } from '@/navigation/routerCompat';
-import React, { useCallback, useMemo, useState } from "react";
+import React, { useCallback, useMemo, useRef, useState } from "react";
 
 import {
   ActivityIndicator,
@@ -23,6 +23,7 @@ import DateTimePicker, {
 import { DocumentPicker, ImagePicker } from "@/utils/mediaPicker";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { SkeletonForm } from "@/components/skeletons/ScreenSkeletons";
 import { useAccessibility } from "@/context/AccessibilityContext";
 import { useAuth } from "@/context/AuthContext";
 import { useTheme } from "@/hooks/use-theme";
@@ -267,7 +268,7 @@ export default function EditProfileScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const colors = useTheme();
-  const { isDarkMode: isDark } = useAccessibility();
+  const { isDarkMode: isDark, highContrast } = useAccessibility();
 
   const { usuario, login, token} = useAuth();
 
@@ -354,6 +355,7 @@ export default function EditProfileScreen() {
   const [disponible, setDisponible] = useState(true);
   const [showPreview, setShowPreview] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
+  const hasLoadedRef = useRef(false);
   const [isGeneratingBio, setIsGeneratingBio] = useState(false);
   const [bioGeneratedSuccess, setBioGeneratedSuccess] = useState(false);
   const [bioHistory, setBioHistory] = useState<string[]>([]);
@@ -573,6 +575,8 @@ export default function EditProfileScreen() {
 
   useFocusEffect(
     useCallback(() => {
+      if (hasLoadedRef.current) return;
+
       let active = true;
 
       const fetchProfile = async () => {
@@ -742,7 +746,10 @@ export default function EditProfileScreen() {
           );
         }
 
-        if (active) setIsLoading(false);
+        if (active) {
+          hasLoadedRef.current = true;
+          setIsLoading(false);
+        }
       };
 
       fetchProfile();
@@ -1176,16 +1183,14 @@ export default function EditProfileScreen() {
         showsVerticalScrollIndicator={false}
       >
         {isLoading ? (
-          <View
-            style={{
-              flex: 1,
-              justifyContent: "center",
-              alignItems: "center",
-              marginTop: 100,
-            }}
-          >
-            <ActivityIndicator size="large" color={colors.primary} />
-          </View>
+          <SkeletonForm
+            colors={colors}
+            isDark={isDark}
+            highContrast={highContrast}
+            fields={5}
+            showAvatar
+            style={{ marginTop: 8 }}
+          />
         ) : (
           <>
             <View style={styles.avatarSection}>

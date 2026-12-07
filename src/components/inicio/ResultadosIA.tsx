@@ -1,6 +1,7 @@
+import { SkeletonChips } from "@/components/skeletons/ScreenSkeletons";
 import { useAccessibility } from "@/context/AccessibilityContext";
 import { useTheme } from "@/hooks/use-theme";
-import { ActivityIndicator, Text, TouchableOpacity, View } from "react-native";
+import { Text, TouchableOpacity, View } from "react-native";
 import { useRouter } from "@/navigation/routerCompat";
 
 interface ResultadosIAProps {
@@ -10,19 +11,29 @@ interface ResultadosIAProps {
 
 export function ResultadosIA({ oficios, isLoading }: ResultadosIAProps) {
   const colors = useTheme();
-  const { isDarkMode } = useAccessibility();
+  const { isDarkMode, highContrast } = useAccessibility();
   const router = useRouter();
 
   if (isLoading) {
     return (
-      <View style={{ marginTop: 24, alignItems: "center" }}>
-        <ActivityIndicator size="large" color={colors.secondary} />
+      <View style={{ marginTop: 24, width: "100%" }}>
         <Text
           numberOfLines={1}
-          style={{ color: colors.textSecondary, marginTop: 8 }}
+          style={{
+            color: colors.textSecondary,
+            marginBottom: 10,
+            textAlign: "center",
+          }}
         >
           Analizando tu consulta...
         </Text>
+        <SkeletonChips
+          colors={colors}
+          isDark={isDarkMode}
+          highContrast={highContrast}
+          rows={4}
+          style={{ alignItems: "center" }}
+        />
       </View>
     );
   }
