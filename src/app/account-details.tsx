@@ -2,10 +2,13 @@ import ConfirmDeleteModal from "@/components/ConfirmDeleteModal";
 import ServiceCard from "@/components/ServiceCard";
 import { SettingsHeader } from "@/components/SettingsHeader";
 import {
-  SkeletonProfileHeader,
-  SkeletonServiceList,
+  SkeletonAccountDetailsBody,
+  SkeletonAccountServiceList,
 } from "@/components/skeletons/ScreenSkeletons";
-import { SkeletonInline } from "@/components/ui/Skeleton";
+import {
+  SkeletonInline,
+  useReducedMotion,
+} from "@/components/ui/Skeleton";
 import UserAvatar from "@/components/UserAvatar";
 import { Ionicons } from "@/components/ui/VectorIcons";
 import { useAccessibility } from "@/context/AccessibilityContext";
@@ -45,6 +48,7 @@ export default function AccountDetailsScreen() {
   const router = useRouter();
   const { usuario } = useAuth();
   const insets = useSafeAreaInsets();
+  const reduceMotion = useReducedMotion();
 
   const [services, setServices] = useState<ServicioPublicadoItem[]>([]);
   const [servicesLoaded, setServicesLoaded] = useState(false);
@@ -55,19 +59,28 @@ export default function AccountDetailsScreen() {
     useState<ServicioPublicadoItem | null>(null);
   const [isDeletingService, setIsDeletingService] = useState(false);
   const [solicitudesCount, setSolicitudesCount] = useState(0);
+  const [solicitudesCountLoaded, setSolicitudesCountLoaded] = useState(false);
   const [isRefreshingServices, setIsRefreshingServices] = useState(false);
 
-  const [profile, setProfile] = useState({
-    nombre: usuario?.nombre || "Usuario",
-    apellido: usuario?.apellido || "",
-    trade: isProfesional(usuario?.rol) ? "Profesional" : "Cuenta de Cliente",
-    zonas: "Sin definir",
-    foto_perfil: "",
-    estado_validado: false,
-    estado_auditoria: null as "PENDIENTE" | "APROBADO" | "RECHAZADO" | null,
-    motivo_rechazo: null as string | null,
-    tiene_solicitud: false,
-    rol: usuario?.rol || "CLIENTE",
+  const [profile, setProfile] = useState(() => {
+    // Arrancamos con lo que ya tenemos en la sesión cacheada para mostrar el
+    // perfil al instante y no pintar estados incorrectos mientras carga la API.
+    const estadoValidadoCache = Boolean(usuario?.profesional?.estado_validado);
+
+    return {
+      nombre: usuario?.nombre || "Usuario",
+      apellido: usuario?.apellido || "",
+      trade: isProfesional(usuario?.rol) ? "Profesional" : "Cuenta de Cliente",
+      zonas: usuario?.profesional?.ubicacion_geografica || "Sin definir",
+      foto_perfil: "",
+      estado_validado: estadoValidadoCache,
+      estado_auditoria: (estadoValidadoCache
+        ? "APROBADO"
+        : null) as "PENDIENTE" | "APROBADO" | "RECHAZADO" | null,
+      motivo_rechazo: null as string | null,
+      tiene_solicitud: isProfesional(usuario?.rol),
+      rol: usuario?.rol || "CLIENTE",
+    };
   });
 
   useFocusEffect(
@@ -79,6 +92,7 @@ export default function AccountDetailsScreen() {
           const res = await apiClient("/api/professionals/profile");
           if (res.ok) {
             const data = await res.json();
+            if (!active) return;
             setProfile((prev) => ({
               ...prev,
               nombre: data.nombre || prev.nombre,
@@ -110,6 +124,7 @@ export default function AccountDetailsScreen() {
           const res = await apiClient("/api/solicitudes/recibidas");
           if (res.ok) {
             const data = await res.json();
+            if (!active) return;
             const list = data.data || [];
             const pendientes = list.filter(
               (s: any) => s.estado === "PENDIENTE",
@@ -120,6 +135,8 @@ export default function AccountDetailsScreen() {
           if (__DEV__) {
             console.log("Error al cargar contador de solicitudes:", e);
           }
+        } finally {
+          if (active) setSolicitudesCountLoaded(true);
         }
       };
 
@@ -155,7 +172,7 @@ export default function AccountDetailsScreen() {
       return () => {
         active = false;
       };
-    }, [usuario]),
+    }, [usuario?.id]),
   );
 
   useEffect(() => {
@@ -186,6 +203,14 @@ export default function AccountDetailsScreen() {
     profile.tiene_solicitud && profile.estado_auditoria === "RECHAZADO";
   const isClienteSinSolicitud =
     !profile.tiene_solicitud && !isProfesional(usuario?.rol);
+
+  const isProfileReady = profileLoaded;
+  const showServicesSkeleton = isAprobado && !servicesLoaded;
+  const showCountSkeleton = isAprobado && !solicitudesCountLoaded;
+  // Mientras el perfil no está listo no montamos las tarjetas reales: el
+  // header muestra el skeleton neutro y evitamos un doble swap de layout.
+  const canRenderServicesList =
+    isProfileReady && isAprobado && !showServicesSkeleton;
 
   const handleSelectService = useCallback((srv: ServicioPublicadoItem) => {
     setSelectedServiceForDetail(srv);
@@ -273,15 +298,12 @@ export default function AccountDetailsScreen() {
     </View>
   );
 
-  const showProfileSkeleton = !profileLoaded && !usuario?.nombre;
-  const showServicesSkeleton = isAprobado && !servicesLoaded;
-
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
       <SettingsHeader title="Detalles de la Cuenta" />
 
       <FlatList
-        data={isAprobado && !showServicesSkeleton ? services : []}
+        data={canRenderServicesList ? services : []}
         keyExtractor={keyExtractor}
         contentContainerStyle={{ paddingBottom: 40 }}
         initialNumToRender={8}
@@ -291,20 +313,13 @@ export default function AccountDetailsScreen() {
         removeClippedSubviews={Platform.OS === "android"}
         ListHeaderComponent={
           <View style={{ padding: 16 }}>
-            {/* Tarjeta de Perfil */}
-            {showProfileSkeleton ? (
-              <SkeletonProfileHeader
-                colors={colors}
-                isDark={isDark}
-                highContrast={highContrast}
-              />
-            ) : (
-              <View
-                style={[
-                  styles.profileCard,
-                  { backgroundColor: colors.backgroundElement },
-                ]}
-              >
+            {/* Tarjeta de Perfil: visible al instante con la sesión cacheada */}
+            <View
+              style={[
+                styles.profileCard,
+                { backgroundColor: colors.backgroundElement },
+              ]}
+            >
               <UserAvatar
                 uri={profile.foto_perfil}
                 name={`${profile.nombre} ${profile.apellido}`}
@@ -321,72 +336,89 @@ export default function AccountDetailsScreen() {
                   </Text>
 
                   {/* Badges de Auditoría y Verificación */}
-                  {isAprobado && (
-                    <View
-                      style={[
-                        styles.badgeContainer,
-                        {
-                          backgroundColor:
-                            (colors as any).successBg ||
-                            "rgba(14, 159, 110, 0.15)",
-                        },
-                      ]}
-                    >
-                      <Ionicons
-                        name="checkmark-circle"
-                        size={14}
-                        color={(colors as any).success || "#0E9F6E"}
-                      />
-                      <Text
-                        style={[
-                          styles.badgeText,
-                          { color: (colors as any).success || "#0E9F6E" },
-                        ]}
-                      >
-                        Aprobado
-                      </Text>
-                    </View>
-                  )}
+                  {!isProfileReady ? (
+                    <SkeletonInline
+                      color={colors.backgroundSelected}
+                      width={84}
+                      height={20}
+                      enabled={!reduceMotion}
+                    />
+                  ) : (
+                    <>
+                      {isAprobado && (
+                        <View
+                          style={[
+                            styles.badgeContainer,
+                            {
+                              backgroundColor:
+                                (colors as any).successBg ||
+                                "rgba(14, 159, 110, 0.15)",
+                            },
+                          ]}
+                        >
+                          <Ionicons
+                            name="checkmark-circle"
+                            size={14}
+                            color={(colors as any).success || "#0E9F6E"}
+                          />
+                          <Text
+                            style={[
+                              styles.badgeText,
+                              { color: (colors as any).success || "#0E9F6E" },
+                            ]}
+                          >
+                            Aprobado
+                          </Text>
+                        </View>
+                      )}
 
-                  {isPendiente && (
-                    <View
-                      style={[
-                        styles.badgeContainer,
-                        {
-                          backgroundColor:
-                            (colors as any).warningBg ||
-                            "rgba(217, 119, 6, 0.15)",
-                        },
-                      ]}
-                    >
-                      <Ionicons
-                        name="time"
-                        size={14}
-                        color={(colors as any).warning || "#D97706"}
-                      />
-                      <Text
-                        style={[
-                          styles.badgeText,
-                          { color: (colors as any).warning || "#D97706" },
-                        ]}
-                      >
-                        Pendiente
-                      </Text>
-                    </View>
-                  )}
+                      {isPendiente && (
+                        <View
+                          style={[
+                            styles.badgeContainer,
+                            {
+                              backgroundColor:
+                                (colors as any).warningBg ||
+                                "rgba(217, 119, 6, 0.15)",
+                            },
+                          ]}
+                        >
+                          <Ionicons
+                            name="time"
+                            size={14}
+                            color={(colors as any).warning || "#D97706"}
+                          />
+                          <Text
+                            style={[
+                              styles.badgeText,
+                              { color: (colors as any).warning || "#D97706" },
+                            ]}
+                          >
+                            Pendiente
+                          </Text>
+                        </View>
+                      )}
 
-                  {isRechazado && (
-                    <View
-                      style={[
-                        styles.badgeContainer,
-                        { backgroundColor: "rgba(220, 38, 38, 0.15)" },
-                      ]}
-                    >
-                      <Ionicons name="close-circle" size={14} color="#DC2626" />
-                      <Text style={[styles.badgeText, { color: "#DC2626" }]}>
-                        Rechazado
-                      </Text>
-                    </View>
+                      {isRechazado && (
+                        <View
+                          style={[
+                            styles.badgeContainer,
+                            { backgroundColor: "rgba(220, 38, 38, 0.15)" },
+                          ]}
+                        >
+                          <Ionicons
+                            name="close-circle"
+                            size={14}
+                            color="#DC2626"
+                          />
+                          <Text
+                            style={[styles.badgeText, { color: "#DC2626" }]}
+                          >
+                            Rechazado
+                          </Text>
+                        </View>
+                      )}
+                    </>
                   )}
                 </View>
 
@@ -414,11 +446,18 @@ export default function AccountDetailsScreen() {
                   </Text>
                 </TouchableOpacity>
               </View>
-              </View>
+            </View>
+
+            {!isProfileReady && (
+              <SkeletonAccountDetailsBody
+                colors={colors}
+                isDark={isDark}
+                highContrast={highContrast}
+              />
             )}
 
             {/* CASO 1: Solicitud en Estado Pendiente de Auditoría */}
-            {isPendiente && (
+            {isProfileReady && isPendiente && (
               <View style={styles.statusSectionContainer}>
                 <View style={styles.pendingCard}>
                   <View style={styles.cardHeaderRow}>
@@ -458,7 +497,7 @@ export default function AccountDetailsScreen() {
             )}
 
             {/* CASO 2: Solicitud Rechazada */}
-            {isRechazado && (
+            {isProfileReady && isRechazado && (
               <View style={styles.statusSectionContainer}>
                 <View style={styles.rejectedCard}>
                   <View style={styles.cardHeaderRow}>
@@ -507,7 +546,7 @@ export default function AccountDetailsScreen() {
             )}
 
             {/* CASO 3: Cliente normal que aún no inició Onboarding */}
-            {isClienteSinSolicitud && (
+            {isProfileReady && isClienteSinSolicitud && (
               <>
                 <Text
                   style={[
@@ -547,7 +586,7 @@ export default function AccountDetailsScreen() {
             )}
 
             {/* CASO 4: Profesional Validado y Aprobado */}
-            {isAprobado && (
+            {isProfileReady && isAprobado && (
               <>
                 <TouchableOpacity
                   style={[
@@ -659,16 +698,25 @@ export default function AccountDetailsScreen() {
                         size={13}
                         color="#FBBF24"
                       />
-                      <Text
-                        style={{
-                          color: "#FBBF24",
-                          fontSize: 12,
-                          fontWeight: "bold",
-                        }}
-                      >
-                        {solicitudesCount}{" "}
-                        {solicitudesCount === 1 ? "nueva" : "nuevas"}
-                      </Text>
+                      {showCountSkeleton ? (
+                        <SkeletonInline
+                          color="rgba(251, 191, 36, 0.35)"
+                          width={52}
+                          height={12}
+                          enabled={!reduceMotion}
+                        />
+                      ) : (
+                        <Text
+                          style={{
+                            color: "#FBBF24",
+                            fontSize: 12,
+                            fontWeight: "bold",
+                          }}
+                        >
+                          {solicitudesCount}{" "}
+                          {solicitudesCount === 1 ? "nueva" : "nuevas"}
+                        </Text>
+                      )}
                     </View>
                   </View>
                 </TouchableOpacity>
@@ -689,6 +737,7 @@ export default function AccountDetailsScreen() {
                         color={colors.backgroundSelected}
                         width={48}
                         height={6}
+                        enabled={!reduceMotion}
                       />
                     )}
 
@@ -722,28 +771,38 @@ export default function AccountDetailsScreen() {
                             : colors.primary
                         }
                       />
-                      <Text
-                        style={[
-                          styles.counterPillText,
-                          {
-                            color:
-                              activeServicesCount >= MAX_ACTIVE_SERVICES
-                                ? "#EF4444"
-                                : colors.primary,
-                          },
-                        ]}
-                      >
-                        {activeServicesCount}/{MAX_ACTIVE_SERVICES} activos
-                      </Text>
+                      {!servicesLoaded ? (
+                        <SkeletonInline
+                          color={colors.backgroundSelected}
+                          width={52}
+                          height={10}
+                          enabled={!reduceMotion}
+                        />
+                      ) : (
+                        <Text
+                          style={[
+                            styles.counterPillText,
+                            {
+                              color:
+                                activeServicesCount >= MAX_ACTIVE_SERVICES
+                                  ? "#EF4444"
+                                  : colors.primary,
+                            },
+                          ]}
+                        >
+                          {activeServicesCount}/{MAX_ACTIVE_SERVICES} activos
+                        </Text>
+                      )}
                     </View>
                   </View>
                 </View>
 
                 {showServicesSkeleton ? (
-                  <SkeletonServiceList
+                  <SkeletonAccountServiceList
                     colors={colors}
                     isDark={isDark}
                     highContrast={highContrast}
+                    rows={2}
                     style={{ marginTop: 16 }}
                   />
                 ) : services.length === 0 && (
