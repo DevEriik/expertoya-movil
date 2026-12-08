@@ -1,37 +1,35 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, InteractionManager, View } from 'react-native';
 import {
   createNavigationContainerRef,
   DarkTheme,
   DefaultTheme,
   NavigationContainer,
   type LinkingOptions,
-} from '@react-navigation/native';
-import { createNativeStackNavigator } from '@react-navigation/native-stack';
+} from "@react-navigation/native";
+import { createNativeStackNavigator } from "@react-navigation/native-stack";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { AppState, InteractionManager, View } from "react-native";
 
-import { resolveRouteTarget, type Href } from '@/navigation/routerCompat';
-import TabNavigator from '@/navigation/TabNavigator';
-import { AnimatedSplashOverlay } from '@/components/animated-icon';
-import {
-  GlobalIncomingCallListener,
-} from '@/components/GlobalIncomingCallListener';
-import { useAccessibility } from '@/context/AccessibilityContext';
-import { useAuth } from '@/context/AuthContext';
-import { syncBadgeCount } from '@/utils/badge';
-import { getSonidoActivo } from '@/utils/notificationPreferences';
-import { resolverRutaNotificacion } from '@/utils/notificationRouting';
-import { setupNotificationChannels } from '@/utils/notifications';
-import * as Notifications from '@/utils/safeNotifications';
+import { AnimatedSplashOverlay } from "@/components/animated-icon";
+import { GlobalIncomingCallListener } from "@/components/GlobalIncomingCallListener";
+import { useAccessibility } from "@/context/AccessibilityContext";
+import { useAuth } from "@/context/AuthContext";
+import { resolveRouteTarget, type Href } from "@/navigation/routerCompat";
+import TabNavigator from "@/navigation/TabNavigator";
+import { syncBadgeCount } from "@/utils/badge";
+import { getSonidoActivo } from "@/utils/notificationPreferences";
+import { resolverRutaNotificacion } from "@/utils/notificationRouting";
+import { setupNotificationChannels } from "@/utils/notifications";
+import * as Notifications from "@/utils/safeNotifications";
 
-import LoginScreen from '@/app/login';
-import OnboardingRoute from '@/app/onboarding';
-import AccessibilityScreen from '@/app/accessibility';
-import SecurityScreen from '@/app/security';
-import ChatDeepLinkScreen from '@/app/chat/[solicitudId]';
-import LlamadaDeepLinkScreen from '@/app/llamada/[solicitudId]';
-import CallScreen from '@/app/call/[id]';
-import PagoSolicitudScreen from '@/app/pagos/[solicitudId]';
-import PagoRetornoScreen from '@/app/pago/[status]';
+import AccessibilityScreen from "@/app/accessibility";
+import CallScreen from "@/app/call/[id]";
+import ChatDeepLinkScreen from "@/app/chat/[solicitudId]";
+import LlamadaDeepLinkScreen from "@/app/llamada/[solicitudId]";
+import LoginScreen from "@/app/login";
+import OnboardingRoute from "@/app/onboarding";
+import PagoRetornoScreen from "@/app/pago/[status]";
+import PagoSolicitudScreen from "@/app/pagos/[solicitudId]";
+import SecurityScreen from "@/app/security";
 
 const Stack = createNativeStackNavigator();
 
@@ -41,7 +39,7 @@ function RouteSuspenseFallback() {
     <View
       style={{
         flex: 1,
-        backgroundColor: isDarkMode ? '#121826' : '#FDFCF4',
+        backgroundColor: isDarkMode ? "#121826" : "#FDFCF4",
       }}
     />
   );
@@ -57,45 +55,48 @@ function withRouteSuspense(Component: React.ComponentType<any>) {
       </React.Suspense>
     );
   }
-  SuspenseScreen.displayName = `Suspense(${Component.displayName || Component.name || 'Screen'})`;
+  SuspenseScreen.displayName = `Suspense(${Component.displayName || Component.name || "Screen"})`;
   return SuspenseScreen;
 }
 
 const RegisterScreen = withRouteSuspense(
-  React.lazy(() => import('@/app/register')),
+  React.lazy(() => import("@/app/register")),
 );
 const ForgotPasswordScreen = withRouteSuspense(
-  React.lazy(() => import('@/app/forgot-password')),
+  React.lazy(() => import("@/app/forgot-password")),
 );
 const ResetPasswordScreen = withRouteSuspense(
-  React.lazy(() => import('@/app/reset-password')),
+  React.lazy(() => import("@/app/reset-password")),
 );
 const CreateServiceModal = withRouteSuspense(
-  React.lazy(() => import('@/app/create-service')),
+  React.lazy(() => import("@/app/create-service")),
 );
 const AccountDetailsScreen = withRouteSuspense(
-  React.lazy(() => import('@/app/account-details')),
+  React.lazy(() => import("@/app/account-details")),
 );
 const EditProfileScreen = withRouteSuspense(
-  React.lazy(() => import('@/app/edit-profile')),
+  React.lazy(() => import("@/app/edit-profile")),
+);
+const AdminPanelScreen = withRouteSuspense(
+  React.lazy(() => import("@/app/admin-panel")),
 );
 const NotificationsScreen = withRouteSuspense(
-  React.lazy(() => import('@/app/notifications')),
+  React.lazy(() => import("@/app/notifications")),
 );
 const NotificacionesScreen = withRouteSuspense(
-  React.lazy(() => import('@/app/notificaciones')),
+  React.lazy(() => import("@/app/notificaciones")),
 );
 const PaymentsScreen = withRouteSuspense(
-  React.lazy(() => import('@/app/payments')),
+  React.lazy(() => import("@/app/payments")),
 );
 const SolicitudesProfesionalScreen = withRouteSuspense(
-  React.lazy(() => import('@/app/solicitudes')),
+  React.lazy(() => import("@/app/solicitudes")),
 );
 const MisSolicitudesScreen = withRouteSuspense(
-  React.lazy(() => import('@/app/mis-solicitudes')),
+  React.lazy(() => import("@/app/mis-solicitudes")),
 );
 const SolicitudesTrabajoScreen = withRouteSuspense(
-  React.lazy(() => import('@/app/solicitudes-trabajo')),
+  React.lazy(() => import("@/app/solicitudes-trabajo")),
 );
 
 try {
@@ -110,46 +111,50 @@ try {
       };
     },
     handleError: (notificationId: string, error: any) => {
-      console.warn(`No se pudo mostrar la notificación ${notificationId}:`, error);
+      console.warn(
+        `No se pudo mostrar la notificación ${notificationId}:`,
+        error,
+      );
     },
   });
 } catch (err) {
-  console.warn('Notifications handler no disponible en este entorno:', err);
+  console.warn("Notifications handler no disponible en este entorno:", err);
 }
 
 const linking: LinkingOptions<any> = {
-  prefixes: ['expertoyamovil://'],
+  prefixes: ["expertoyamovil://"],
   config: {
     screens: {
-      '(tabs)': {
+      "(tabs)": {
         screens: {
-          index: '',
-          search: 'search',
-          chat: 'chat',
-          profile: 'profile',
+          index: "",
+          search: "search",
+          chat: "chat",
+          profile: "profile",
         },
       },
-      login: 'login',
-      register: 'register',
-      'forgot-password': 'forgot-password',
-      'reset-password': 'reset-password',
-      onboarding: 'onboarding',
-      'create-service': 'create-service',
-      'account-details': 'account-details',
-      'edit-profile': 'edit-profile',
-      accessibility: 'accessibility',
-      security: 'security',
-      notifications: 'notifications',
-      notificaciones: 'notificaciones',
-      payments: 'payments',
-      solicitudes: 'solicitudes',
-      'mis-solicitudes': 'mis-solicitudes',
-      'solicitudes-trabajo': 'solicitudes-trabajo',
-      'chat/[solicitudId]': 'chat/:solicitudId',
-      'llamada/[solicitudId]': 'llamada/:solicitudId',
-      'call/[id]': 'call/:id',
-      'pagos/[solicitudId]': 'pagos/:solicitudId',
-      'pago/[status]': 'pago/:status',
+      login: "login",
+      register: "register",
+      "forgot-password": "forgot-password",
+      "reset-password": "reset-password",
+      onboarding: "onboarding",
+      "create-service": "create-service",
+      "account-details": "account-details",
+      "edit-profile": "edit-profile",
+      "admin-panel": "admin-panel",
+      accessibility: "accessibility",
+      security: "security",
+      notifications: "notifications",
+      notificaciones: "notificaciones",
+      payments: "payments",
+      solicitudes: "solicitudes",
+      "mis-solicitudes": "mis-solicitudes",
+      "solicitudes-trabajo": "solicitudes-trabajo",
+      "chat/[solicitudId]": "chat/:solicitudId",
+      "llamada/[solicitudId]": "llamada/:solicitudId",
+      "call/[id]": "call/:id",
+      "pagos/[solicitudId]": "pagos/:solicitudId",
+      "pago/[status]": "pago/:status",
     },
   },
 };
@@ -178,13 +183,13 @@ function AuthGate({ currentRouteName }: { currentRouteName?: string }) {
 
     // logout o 401: volver al login.
     if (!currentUserId) {
-      navigationRef.reset({ index: 0, routes: [{ name: 'login' }] });
+      navigationRef.reset({ index: 0, routes: [{ name: "login" }] });
       return;
     }
 
     // login (o sesión recuperada): entrar a tabs.
-    if (currentRouteName === 'login') {
-      navigationRef.reset({ index: 0, routes: [{ name: '(tabs)' }] });
+    if (currentRouteName === "login") {
+      navigationRef.reset({ index: 0, routes: [{ name: "(tabs)" }] });
     }
   }, [usuario, isLoading, currentRouteName]);
 
@@ -258,8 +263,8 @@ function NotificationDeepLinkHandler() {
   }, []);
 
   useEffect(() => {
-    const subscription = AppState.addEventListener('change', (state) => {
-      if (state === 'active' && usuario) {
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active" && usuario) {
         syncBadgeCount().catch(() => {});
       }
     });
@@ -288,7 +293,7 @@ export default function RootNavigator() {
   const [currentRouteName, setCurrentRouteName] = useState<string | undefined>(
     undefined,
   );
-  const initialRouteNameRef = useRef<'login' | '(tabs)' | null>(null);
+  const initialRouteNameRef = useRef<"login" | "(tabs)" | null>(null);
   const bootstrapReady = !isAuthLoading && !isAccessibilityLoading;
 
   useEffect(() => {
@@ -296,7 +301,10 @@ export default function RootNavigator() {
 
     const task = InteractionManager.runAfterInteractions(() => {
       setupNotificationChannels().catch((error) => {
-        console.warn('No se pudieron configurar los canales de notificación:', error);
+        console.warn(
+          "No se pudieron configurar los canales de notificación:",
+          error,
+        );
       });
     });
 
@@ -310,7 +318,7 @@ export default function RootNavigator() {
 
   // Calcular la ruta inicial una sola vez, después del bootstrap.
   const initialRouteName =
-    initialRouteNameRef.current ?? (usuario ? '(tabs)' : 'login');
+    initialRouteNameRef.current ?? (usuario ? "(tabs)" : "login");
   if (initialRouteNameRef.current === null) {
     initialRouteNameRef.current = initialRouteName;
   }
@@ -330,13 +338,19 @@ export default function RootNavigator() {
       <NotificationDeepLinkHandler />
       <GlobalIncomingCallListener
         currentRouteName={currentRouteName}
-        onAcceptCall={({ solicitudId, roomUrl, otherName, otherAvatar, role }) => {
+        onAcceptCall={({
+          solicitudId,
+          roomUrl,
+          otherName,
+          otherAvatar,
+          role,
+        }) => {
           if (navigationRef.isReady()) {
-            navigationRef.navigate('call/[id]', {
+            navigationRef.navigate("call/[id]", {
               id: solicitudId,
               roomUrl: encodeURIComponent(roomUrl),
-              otherName: otherName || '',
-              otherAvatar: otherAvatar || '',
+              otherName: otherName || "",
+              otherAvatar: otherAvatar || "",
               role,
             });
           }
@@ -355,31 +369,50 @@ export default function RootNavigator() {
         <Stack.Screen
           name="create-service"
           component={CreateServiceModal}
-          options={{ presentation: 'transparentModal', title: 'Crear Servicio' }}
+          options={{
+            presentation: "transparentModal",
+            title: "Crear Servicio",
+          }}
         />
         <Stack.Screen name="account-details" component={AccountDetailsScreen} />
         <Stack.Screen name="edit-profile" component={EditProfileScreen} />
+        <Stack.Screen name="admin-panel" component={AdminPanelScreen} />
         <Stack.Screen name="onboarding" component={OnboardingRoute} />
         <Stack.Screen
           name="accessibility"
           component={AccessibilityScreen}
-          options={{ animation: 'slide_from_right' }}
+          options={{ animation: "slide_from_right" }}
         />
         <Stack.Screen name="security" component={SecurityScreen} />
         <Stack.Screen name="notifications" component={NotificationsScreen} />
         <Stack.Screen name="notificaciones" component={NotificacionesScreen} />
         <Stack.Screen name="payments" component={PaymentsScreen} />
-        <Stack.Screen name="solicitudes" component={SolicitudesProfesionalScreen} />
+        <Stack.Screen
+          name="solicitudes"
+          component={SolicitudesProfesionalScreen}
+        />
         <Stack.Screen name="mis-solicitudes" component={MisSolicitudesScreen} />
-        <Stack.Screen name="solicitudes-trabajo" component={SolicitudesTrabajoScreen} />
-        <Stack.Screen name="chat/[solicitudId]" component={ChatDeepLinkScreen} />
-        <Stack.Screen name="llamada/[solicitudId]" component={LlamadaDeepLinkScreen} />
+        <Stack.Screen
+          name="solicitudes-trabajo"
+          component={SolicitudesTrabajoScreen}
+        />
+        <Stack.Screen
+          name="chat/[solicitudId]"
+          component={ChatDeepLinkScreen}
+        />
+        <Stack.Screen
+          name="llamada/[solicitudId]"
+          component={LlamadaDeepLinkScreen}
+        />
         <Stack.Screen
           name="call/[id]"
           component={CallScreen}
-          options={{ animation: 'fade', gestureEnabled: false }}
+          options={{ animation: "fade", gestureEnabled: false }}
         />
-        <Stack.Screen name="pagos/[solicitudId]" component={PagoSolicitudScreen} />
+        <Stack.Screen
+          name="pagos/[solicitudId]"
+          component={PagoSolicitudScreen}
+        />
         <Stack.Screen name="pago/[status]" component={PagoRetornoScreen} />
       </Stack.Navigator>
     </NavigationContainer>
