@@ -6,13 +6,11 @@ import { useFocusEffect, useRouter } from '@/navigation/routerCompat';
 import { useCallback, useState } from "react";
 import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
 
-
 export default function SolicitudesInboxCard() {
   const router = useRouter();
   const { isDarkMode: isDark } = useAccessibility();
   const { contarPendientes } = useSolicitudes();
   const [pendientes, setPendientes] = useState(0);
-
 
   useFocusEffect(
     useCallback(() => {
@@ -28,7 +26,6 @@ export default function SolicitudesInboxCard() {
     }, [contarPendientes]),
   );
 
- 
   useSolicitudesRealtime({ onContador: setPendientes });
 
   const hayPendientes = pendientes > 0;

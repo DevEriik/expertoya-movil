@@ -1,4 +1,6 @@
 import { ProfessionalsMap } from "@/components/search/ProfessionalsMap";
+import { SkeletonProfessionalList } from "@/components/skeletons/ScreenSkeletons";
+import { SkeletonInline } from "@/components/ui/Skeleton";
 import UserAvatar from "@/components/UserAvatar";
 import {
   haversineKm,
@@ -221,7 +223,7 @@ export default function BusquedaScreen() {
   const isFocused = useIsFocused();
   const { oficio: oficioParam } = useLocalSearchParams<{ oficio?: string }>();
   const colors = useTheme();
-  const { isDarkMode: isDark } = useAccessibility();
+  const { isDarkMode: isDark, highContrast } = useAccessibility();
   const { usuario } = useAuth();
   const {
     coords,
@@ -1052,7 +1054,11 @@ export default function BusquedaScreen() {
         removeClippedSubviews={Platform.OS === "android"}
         ListEmptyComponent={
           loading ? (
-            <ProfessionalListSkeleton colors={colors} />
+            <SkeletonProfessionalList
+              colors={colors}
+              isDark={isDark}
+              highContrast={highContrast}
+            />
           ) : hasSearched ? (
               outOfZone ? (
                 <View style={styles.emptyContainer}>
@@ -1134,7 +1140,7 @@ export default function BusquedaScreen() {
         }
       />
 
-      {loading && (
+      {loading && profesionalesVisibles.length > 0 && (
         <View
           pointerEvents="none"
           style={[styles.loadingOverlay, { bottom: insets.bottom + 20 }]}
@@ -1148,11 +1154,15 @@ export default function BusquedaScreen() {
               },
             ]}
           >
-            <ActivityIndicator size="small" color={colors.primary} />
+            <SkeletonInline
+              color={colors.backgroundSelected}
+              width={54}
+              height={6}
+            />
             <Text
               style={[styles.loadingPillText, { color: colors.textSecondary }]}
             >
-              Buscando...
+              Actualizando resultados…
             </Text>
           </View>
         </View>
@@ -1463,85 +1473,6 @@ const ProfessionalCard = React.memo(function ProfessionalCard({
         )}
       </View>
     </TouchableOpacity>
-  );
-});
-
-const SkeletonCard = React.memo(function SkeletonCard({
-  colors,
-}: {
-  colors: ReturnType<typeof useTheme>;
-}) {
-  return (
-    <View
-      style={[
-        styles.card,
-        {
-          backgroundColor: colors.backgroundElement,
-          borderColor: colors.backgroundSelected,
-        },
-      ]}
-    >
-      <View style={styles.cardHeader}>
-        <View style={[styles.avatar, { backgroundColor: colors.backgroundSelected }]} />
-        <View style={styles.cardInfo}>
-          <View
-            style={[
-              styles.skeletonLine,
-              {
-                width: "70%",
-                backgroundColor: colors.backgroundSelected,
-              },
-            ]}
-          />
-          <View
-            style={[
-              styles.skeletonLine,
-              {
-                width: "45%",
-                backgroundColor: colors.backgroundSelected,
-              },
-            ]}
-          />
-          <View
-            style={[
-              styles.skeletonLine,
-              {
-                width: "30%",
-                backgroundColor: colors.backgroundSelected,
-              },
-            ]}
-          />
-        </View>
-      </View>
-      <View style={styles.cardFooterRow}>
-        <View
-          style={[
-            styles.skeletonLine,
-            { width: 90, backgroundColor: colors.backgroundSelected },
-          ]}
-        />
-        <View
-          style={[
-            styles.skeletonBtn,
-            { backgroundColor: colors.backgroundSelected },
-          ]}
-        />
-      </View>
-    </View>
-  );
-});
-
-const ProfessionalListSkeleton = React.memo(function ProfessionalListSkeleton({
-  colors,
-}: {
-  colors: ReturnType<typeof useTheme>;
-}) {
-  return (
-    <View>
-      {[0, 1, 2].map((index) => (
-        <SkeletonCard key={index} colors={colors} />
-      ))}
-    </View>
   );
 });
 

@@ -1,10 +1,10 @@
+import { SkeletonInline } from "@/components/ui/Skeleton";
 import { Ionicons } from "@/components/ui/VectorIcons";
 import UserAvatar from "@/components/UserAvatar";
 import { useAuth } from "@/context/AuthContext";
 import { useRouter } from "@/navigation/routerCompat";
 import React, { useCallback, useMemo, useState } from "react";
 import {
-  ActivityIndicator,
   FlatList,
   Modal,
   StyleSheet,
@@ -369,9 +369,10 @@ export const MessagesList: React.FC<Props> = ({
         <View style={styles.titleRow}>
           <Text style={[styles.title, { color: colors.text }]}>Mensajes</Text>
           {isRefreshing && (
-            <ActivityIndicator
-              size="small"
-              color="#FF8C00"
+            <SkeletonInline
+              color={colors.backgroundSelected}
+              width={44}
+              height={6}
               style={styles.refreshIndicator}
             />
           )}

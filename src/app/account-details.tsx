@@ -1,6 +1,11 @@
 import ConfirmDeleteModal from "@/components/ConfirmDeleteModal";
 import ServiceCard from "@/components/ServiceCard";
 import { SettingsHeader } from "@/components/SettingsHeader";
+import {
+  SkeletonProfileHeader,
+  SkeletonServiceList,
+} from "@/components/skeletons/ScreenSkeletons";
+import { SkeletonInline } from "@/components/ui/Skeleton";
 import UserAvatar from "@/components/UserAvatar";
 import { Ionicons } from "@/components/ui/VectorIcons";
 import { useAccessibility } from "@/context/AccessibilityContext";
@@ -19,7 +24,6 @@ import {
 } from "@/utils/servicesStorage";
 import React, { useCallback, useEffect, useState } from "react";
 import {
-  ActivityIndicator,
   Alert,
   DeviceEventEmitter,
   FlatList,
@@ -37,12 +41,14 @@ const ServiceDetailModal = React.lazy(
 
 export default function AccountDetailsScreen() {
   const colors = useTheme();
-  const { isDarkMode: isDark } = useAccessibility();
+  const { isDarkMode: isDark, highContrast } = useAccessibility();
   const router = useRouter();
   const { usuario } = useAuth();
   const insets = useSafeAreaInsets();
 
   const [services, setServices] = useState<ServicioPublicadoItem[]>([]);
+  const [servicesLoaded, setServicesLoaded] = useState(false);
+  const [profileLoaded, setProfileLoaded] = useState(false);
   const [selectedServiceForDetail, setSelectedServiceForDetail] =
     useState<ServicioPublicadoItem | null>(null);
   const [serviceToDelete, setServiceToDelete] =
@@ -94,6 +100,8 @@ export default function AccountDetailsScreen() {
           if (__DEV__) {
             console.log("Error al cargar el perfil.");
           }
+        } finally {
+          if (active) setProfileLoaded(true);
         }
       };
 
@@ -135,6 +143,8 @@ export default function AccountDetailsScreen() {
           if (__DEV__) {
             console.log("Error al cargar servicios:", e);
           }
+        } finally {
+          if (active) setServicesLoaded(true);
         }
       };
 
@@ -263,12 +273,15 @@ export default function AccountDetailsScreen() {
     </View>
   );
 
+  const showProfileSkeleton = !profileLoaded && !usuario?.nombre;
+  const showServicesSkeleton = isAprobado && !servicesLoaded;
+
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
       <SettingsHeader title="Detalles de la Cuenta" />
 
       <FlatList
-        data={isAprobado ? services : []}
+        data={isAprobado && !showServicesSkeleton ? services : []}
         keyExtractor={keyExtractor}
         contentContainerStyle={{ paddingBottom: 40 }}
         initialNumToRender={8}
@@ -279,12 +292,19 @@ export default function AccountDetailsScreen() {
         ListHeaderComponent={
           <View style={{ padding: 16 }}>
             {/* Tarjeta de Perfil */}
-            <View
-              style={[
-                styles.profileCard,
-                { backgroundColor: colors.backgroundElement },
-              ]}
-            >
+            {showProfileSkeleton ? (
+              <SkeletonProfileHeader
+                colors={colors}
+                isDark={isDark}
+                highContrast={highContrast}
+              />
+            ) : (
+              <View
+                style={[
+                  styles.profileCard,
+                  { backgroundColor: colors.backgroundElement },
+                ]}
+              >
               <UserAvatar
                 uri={profile.foto_perfil}
                 name={`${profile.nombre} ${profile.apellido}`}
@@ -394,7 +414,8 @@ export default function AccountDetailsScreen() {
                   </Text>
                 </TouchableOpacity>
               </View>
-            </View>
+              </View>
+            )}
 
             {/* CASO 1: Solicitud en Estado Pendiente de Auditoría */}
             {isPendiente && (
@@ -664,9 +685,10 @@ export default function AccountDetailsScreen() {
 
                   <View style={styles.servicesHeaderActions}>
                     {isRefreshingServices && (
-                      <ActivityIndicator
-                        size="small"
-                        color={colors.textSecondary}
+                      <SkeletonInline
+                        color={colors.backgroundSelected}
+                        width={48}
+                        height={6}
                       />
                     )}
 
@@ -717,7 +739,14 @@ export default function AccountDetailsScreen() {
                   </View>
                 </View>
 
-                {services.length === 0 && (
+                {showServicesSkeleton ? (
+                  <SkeletonServiceList
+                    colors={colors}
+                    isDark={isDark}
+                    highContrast={highContrast}
+                    style={{ marginTop: 16 }}
+                  />
+                ) : services.length === 0 && (
                   <View
                     style={[
                       styles.emptyServicesCard,

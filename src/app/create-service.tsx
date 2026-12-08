@@ -19,6 +19,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import ConfirmDeleteModal from "@/components/ConfirmDeleteModal";
+import { SkeletonForm } from "@/components/skeletons/ScreenSkeletons";
 import { useAccessibility } from "@/context/AccessibilityContext";
 import { useTheme } from "@/hooks/use-theme";
 import { OficioOption } from "@/types/service";
@@ -110,9 +111,7 @@ const compressWebImage = async (uri: string): Promise<string> => {
         }
 
         context.drawImage(image, 0, 0, width, height);
-        resolve(
-          canvas.toDataURL("image/jpeg", UPLOAD_IMAGE_QUALITY) || source,
-        );
+        resolve(canvas.toDataURL("image/jpeg", UPLOAD_IMAGE_QUALITY) || source);
       } catch {
         resolve(source);
       }
@@ -126,7 +125,7 @@ export default function CreateServiceModal() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const colors = useTheme();
-  const { isDarkMode: isDark } = useAccessibility();
+  const { isDarkMode: isDark, highContrast } = useAccessibility();
 
   const params = useLocalSearchParams<{ serviceId?: string }>();
   const isEditing = Boolean(params.serviceId);
@@ -355,7 +354,7 @@ export default function CreateServiceModal() {
         // En nativo el base64 se genera sobre la imagen ya comprimida. En web
         // se obtiene el data URI y se comprime con canvas antes de guardarlo.
         base64: Platform.OS !== "web",
-      });
+      } as any);
 
       if (!result.canceled && result.assets && result.assets.length > 0) {
         const resolvedUri = await resolveImageUri(result.assets[0]);
@@ -393,7 +392,7 @@ export default function CreateServiceModal() {
         maxHeight: MAX_UPLOAD_IMAGE_WIDTH,
         quality: UPLOAD_IMAGE_QUALITY,
         base64: Platform.OS !== "web",
-      });
+      } as any);
 
       if (!result.canceled && result.assets && result.assets.length > 0) {
         const resolvedUri = await resolveImageUri(result.assets[0]);
@@ -910,19 +909,14 @@ export default function CreateServiceModal() {
           </View>
 
           {isLoadingData ? (
-            <View style={styles.loadingContainer}>
-              <ActivityIndicator
-                size="large"
-                color={isDark ? "#FFB74D" : "#FF8C00"}
+            <View style={styles.scrollContent}>
+              <SkeletonForm
+                colors={colors}
+                isDark={isDark}
+                highContrast={highContrast}
+                fields={5}
+                style={{ padding: 16 }}
               />
-              <Text
-                style={[
-                  styles.loadingText,
-                  { color: isDark ? "#94A3B8" : "#475569" },
-                ]}
-              >
-                Cargando información del servicio...
-              </Text>
             </View>
           ) : (
             <ScrollView

@@ -1,5 +1,5 @@
-import { useFocusEffect, useRouter } from '@/navigation/routerCompat';
-import React, { useCallback, useMemo, useState } from "react";
+import { useFocusEffect, useRouter } from "@/navigation/routerCompat";
+import React, { useCallback, useMemo, useRef, useState } from "react";
 
 import {
   ActivityIndicator,
@@ -16,14 +16,14 @@ import {
   View,
 } from "react-native";
 
-import { Ionicons } from '@/components/ui/VectorIcons';
+import { Ionicons } from "@/components/ui/VectorIcons";
+import { DocumentPicker, ImagePicker } from "@/utils/mediaPicker";
 import DateTimePicker, {
   DateTimePickerEvent,
 } from "@react-native-community/datetimepicker";
-import { DocumentPicker, ImagePicker } from "@/utils/mediaPicker";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import AppAlertModal, { type AppAlertVariant } from "@/components/AppAlertModal";
+import { SkeletonForm } from "@/components/skeletons/ScreenSkeletons";
 import { useAccessibility } from "@/context/AccessibilityContext";
 import { useAuth } from "@/context/AuthContext";
 import { useTheme } from "@/hooks/use-theme";
@@ -268,9 +268,9 @@ export default function EditProfileScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const colors = useTheme();
-  const { isDarkMode: isDark } = useAccessibility();
+  const { isDarkMode: isDark, highContrast } = useAccessibility();
 
-  const { usuario, login, token} = useAuth();
+  const { usuario, login, token } = useAuth();
 
   const admin = isAdmin(usuario?.rol);
   const showClientCTA = isCliente(usuario?.rol);
@@ -355,6 +355,7 @@ export default function EditProfileScreen() {
   const [disponible, setDisponible] = useState(true);
   const [showPreview, setShowPreview] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
+  const hasLoadedRef = useRef(false);
   const [isGeneratingBio, setIsGeneratingBio] = useState(false);
   const [bioGeneratedSuccess, setBioGeneratedSuccess] = useState(false);
   const [bioHistory, setBioHistory] = useState<string[]>([]);
@@ -581,6 +582,8 @@ export default function EditProfileScreen() {
 
   useFocusEffect(
     useCallback(() => {
+      if (hasLoadedRef.current) return;
+
       let active = true;
 
       const fetchProfile = async () => {
@@ -690,7 +693,11 @@ export default function EditProfileScreen() {
         if (showProFields && oficiosResponse?.ok) {
           try {
             const dataOficios = await oficiosResponse.json();
-            if (active && Array.isArray(dataOficios) && dataOficios.length > 0) {
+            if (
+              active &&
+              Array.isArray(dataOficios) &&
+              dataOficios.length > 0
+            ) {
               const merged: OficioItem[] = dataOficios.map((o: any) => {
                 const fallback = OFICIOS_CATALOGO.find(
                   (c) => c.id === Number(o.id),
@@ -743,14 +750,20 @@ export default function EditProfileScreen() {
           } catch (errDispo) {
             console.warn("Error procesando disponibilidad:", errDispo);
           }
-        } else if (showProFields && disponibilidadResult.status === "rejected") {
+        } else if (
+          showProFields &&
+          disponibilidadResult.status === "rejected"
+        ) {
           console.warn(
             "Error cargando disponibilidad:",
             disponibilidadResult.reason,
           );
         }
 
-        if (active) setIsLoading(false);
+        if (active) {
+          hasLoadedRef.current = true;
+          setIsLoading(false);
+        }
       };
 
       fetchProfile();
@@ -880,7 +893,8 @@ export default function EditProfileScreen() {
       }
 
       const fotoToSend =
-        updatedFotoUrl || (!isEphemeralUri && avatarUri ? avatarUri : undefined);
+        updatedFotoUrl ||
+        (!isEphemeralUri && avatarUri ? avatarUri : undefined);
 
       setSaveStage(
         showProFields
@@ -1013,7 +1027,8 @@ export default function EditProfileScreen() {
             "Error al actualizar el perfil.";
         } else if (perfilResult.status === "rejected") {
           perfilError =
-            perfilResult.reason?.message || "Error de red al guardar el perfil.";
+            perfilResult.reason?.message ||
+            "Error de red al guardar el perfil.";
         }
       }
 
@@ -1193,16 +1208,14 @@ export default function EditProfileScreen() {
         showsVerticalScrollIndicator={false}
       >
         {isLoading ? (
-          <View
-            style={{
-              flex: 1,
-              justifyContent: "center",
-              alignItems: "center",
-              marginTop: 100,
-            }}
-          >
-            <ActivityIndicator size="large" color={colors.primary} />
-          </View>
+          <SkeletonForm
+            colors={colors}
+            isDark={isDark}
+            highContrast={highContrast}
+            fields={5}
+            showAvatar
+            style={{ marginTop: 8 }}
+          />
         ) : (
           <>
             <View style={styles.avatarSection}>
@@ -1525,7 +1538,8 @@ export default function EditProfileScreen() {
                         fontWeight: "600",
                       }}
                     >
-                      ✓ Biografía generada. Podés editarla o tocar el botón para ver otra alternativa.
+                      ✓ Biografía generada. Podés editarla o tocar el botón para
+                      ver otra alternativa.
                     </Text>
                   )}
                   <TextInput
