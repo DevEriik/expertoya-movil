@@ -12,7 +12,7 @@ import {
   readCachedChatSuggestions,
   writeCachedChatSuggestions,
 } from "@/utils/chatSuggestionsCache";
-import { renderPortal } from "@/utils/portal";
+
 import React, {
   useCallback,
   useEffect,
@@ -52,6 +52,7 @@ import {
   type UserRole,
 } from "../../types/chat";
 import { analizarSeguridadMensaje } from "../../utils/security";
+import { ChatImageViewer } from "./ChatImageViewer";
 import { ChatMessagesErrorState, MessageThreadSkeleton } from "./ChatSkeletons";
 import { IncomingCallModal } from "./IncomingCallModal";
 import { OutgoingCallModal } from "./OutgoingCallModal";
@@ -589,17 +590,13 @@ const ChatMessageRow = React.memo(function ChatMessageRow({
           ) : Boolean(msg.adjunto_url) ? (
             <TouchableOpacity
               activeOpacity={0.85}
-              onPress={() => onOpenImage(msg.adjunto_url || null)}
-              {...(Platform.OS === "web"
-                ? {
-                    onClick: (e: any) => {
-                      e?.stopPropagation?.();
-                      onOpenImage(msg.adjunto_url || null);
-                    },
-                  }
-                : {})}
+              onPress={(event) => {
+                event?.stopPropagation?.();
+                onOpenImage(msg.adjunto_url || null);
+              }}
               style={styles.attachedImageContainer}
               accessible={true}
+              accessibilityRole="button"
               accessibilityLabel="Ver foto adjunta en pantalla completa"
             >
               <Image
@@ -750,7 +747,6 @@ export const ActiveConversation: React.FC<Props> = ({
   const [cargandoSugerencias, setCargandoSugerencias] =
     useState<boolean>(false);
   const [selectedImage, setSelectedImage] = useState<string | null>(null);
-  const [isZoomed, setIsZoomed] = useState<boolean>(false);
   const [mostrarModalSeguridad, setMostrarModalSeguridad] =
     useState<boolean>(false);
   const messagesListRef = useRef<FlatList<ChatMessageItem>>(null);
@@ -1466,8 +1462,9 @@ export const ActiveConversation: React.FC<Props> = ({
       : null;
 
   const handleOpenImage = useCallback((uri: string | null) => {
-    setSelectedImage(uri);
-    setIsZoomed(false);
+    const cleanUri = uri?.trim();
+    if (!cleanUri) return;
+    setSelectedImage(cleanUri);
   }, []);
 
   const handleOpenVisitaModal = useCallback(() => {
@@ -2244,214 +2241,11 @@ export const ActiveConversation: React.FC<Props> = ({
         )}
       </View>
 
-      {Boolean(selectedImage) &&
-        (Platform.OS === "web" ? (
-          renderPortal(
-            <div
-              id="image-lightbox-modal"
-              style={{
-                position: "fixed",
-                top: 0,
-                left: 0,
-                right: 0,
-                bottom: 0,
-                width: "100vw",
-                height: "100vh",
-                backgroundColor: "rgba(0, 0, 0, 0.95)",
-                backdropFilter: "blur(8px)",
-                WebkitBackdropFilter: "blur(8px)",
-                zIndex: 99999999,
-                display: "flex",
-                flexDirection: "column",
-                justifyContent: "space-between",
-                alignItems: "center",
-                padding: "16px",
-                boxSizing: "border-box",
-              }}
-              onClick={() => setSelectedImage(null)}
-            >
-              <div
-                style={{
-                  width: "100%",
-                  maxWidth: "520px",
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  padding: "10px 16px",
-                  backgroundColor: "rgba(255, 255, 255, 0.15)",
-                  borderRadius: "30px",
-                  border: "1px solid rgba(255, 255, 255, 0.25)",
-                  boxShadow: "0 4px 20px rgba(0, 0, 0, 0.4)",
-                }}
-                onClick={(e) => e.stopPropagation()}
-              >
-                <button
-                  type="button"
-                  onClick={() => setIsZoomed((prev) => !prev)}
-                  style={{
-                    backgroundColor: "rgba(255, 255, 255, 0.2)",
-                    color: "#FFFFFF",
-                    border: "none",
-                    borderRadius: "20px",
-                    padding: "8px 16px",
-                    cursor: "pointer",
-                    fontSize: "13px",
-                    fontWeight: 600,
-                  }}
-                >
-                  {isZoomed ? "🔍 Ajustar" : "🔍 Zoom 2x"}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setSelectedImage(null)}
-                  style={{
-                    backgroundColor: "#EF4444",
-                    color: "#FFFFFF",
-                    border: "none",
-                    borderRadius: "20px",
-                    padding: "8px 20px",
-                    cursor: "pointer",
-                    fontSize: "14px",
-                    fontWeight: 700,
-                    boxShadow: "0 2px 8px rgba(239, 68, 68, 0.5)",
-                  }}
-                >
-                  ✕ Cerrar
-                </button>
-              </div>
-
-              <div
-                style={{
-                  flex: 1,
-                  width: "100%",
-                  display: "flex",
-                  justifyContent: "center",
-                  alignItems: "center",
-                  overflow: "auto",
-                  cursor: isZoomed ? "zoom-out" : "zoom-in",
-                  padding: "16px",
-                  boxSizing: "border-box",
-                }}
-                onClick={() => setIsZoomed((prev) => !prev)}
-              >
-                <img
-                  src={selectedImage!}
-                  alt="Adjunto en pantalla completa"
-                  style={{
-                    maxHeight: isZoomed ? "none" : "75vh",
-                    maxWidth: isZoomed ? "none" : "92vw",
-                    width: isZoomed ? "135vw" : "auto",
-                    objectFit: "contain",
-                    borderRadius: "12px",
-                    boxShadow: "0 20px 45px rgba(0,0,0,0.7)",
-                    transition: "all 0.2s ease",
-                  }}
-                />
-              </div>
-
-              <div
-                style={{
-                  padding: "8px",
-                }}
-                onClick={(e) => e.stopPropagation()}
-              >
-                <button
-                  type="button"
-                  onClick={() => setSelectedImage(null)}
-                  style={{
-                    backgroundColor: "rgba(255, 255, 255, 0.15)",
-                    color: "#FFFFFF",
-                    border: "1px solid rgba(255, 255, 255, 0.3)",
-                    borderRadius: "20px",
-                    padding: "8px 22px",
-                    cursor: "pointer",
-                    fontSize: "13px",
-                    fontWeight: 600,
-                  }}
-                >
-                  ✕ Toca aquí para cerrar
-                </button>
-              </div>
-            </div>,
-          )
-        ) : (
-          <Modal
-            visible={Boolean(selectedImage)}
-            transparent={true}
-            animationType="fade"
-            onRequestClose={() => setSelectedImage(null)}
-            statusBarTranslucent
-          >
-            <View style={styles.lightboxBackdrop}>
-              <View style={styles.lightboxHeader}>
-                <TouchableOpacity
-                  onPress={() => setIsZoomed((prev) => !prev)}
-                  style={styles.lightboxButton}
-                  activeOpacity={0.8}
-                >
-                  <Ionicons
-                    name={isZoomed ? "contract-outline" : "scan-outline"}
-                    size={18}
-                    color="#FFFFFF"
-                  />
-                  <Text style={styles.lightboxButtonText}>
-                    {isZoomed ? "Ajustar" : "Zoom 2x"}
-                  </Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  onPress={() => setSelectedImage(null)}
-                  style={[styles.lightboxButton, styles.lightboxCloseButton]}
-                  activeOpacity={0.8}
-                >
-                  <Ionicons name="close" size={20} color="#FFFFFF" />
-                  <Text
-                    style={[styles.lightboxButtonText, { fontWeight: "700" }]}
-                  >
-                    Cerrar
-                  </Text>
-                </TouchableOpacity>
-              </View>
-
-              <ScrollView
-                contentContainerStyle={styles.lightboxImageScrollContent}
-                maximumZoomScale={3}
-                minimumZoomScale={1}
-                centerContent
-                showsHorizontalScrollIndicator={false}
-                showsVerticalScrollIndicator={false}
-              >
-                <TouchableOpacity
-                  activeOpacity={0.9}
-                  onPress={() => setIsZoomed((prev) => !prev)}
-                >
-                  <Image
-                    source={{ uri: selectedImage || undefined }}
-                    style={[
-                      styles.lightboxFullImage,
-                      isZoomed && styles.lightboxFullImageZoomed,
-                    ]}
-                    resizeMode="contain"
-                  />
-                </TouchableOpacity>
-              </ScrollView>
-
-              <View style={styles.lightboxFooter}>
-                <TouchableOpacity
-                  onPress={() => setSelectedImage(null)}
-                  style={styles.lightboxFooterCloseBtn}
-                  activeOpacity={0.8}
-                >
-                  <Ionicons name="close-circle" size={16} color="#FFFFFF" />
-                  <Text style={styles.lightboxFooterText}>
-                    Toca aquí para cerrar
-                  </Text>
-                </TouchableOpacity>
-              </View>
-            </View>
-          </Modal>
-        ))}
+      <ChatImageViewer
+        visible={Boolean(selectedImage)}
+        uri={selectedImage}
+        onClose={() => setSelectedImage(null)}
+      />
 
       <Modal
         visible={mostrarModalPropuesta}
@@ -3645,80 +3439,6 @@ const styles = StyleSheet.create({
   imageOverlayText: {
     color: "#FFFFFF",
     fontSize: 10.5,
-    fontWeight: "600",
-  },
-  lightboxBackdrop: {
-    position: (Platform.OS === "web" ? "fixed" : "absolute") as any,
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    width: "100%",
-    height: "100%",
-    backgroundColor: "rgba(0, 0, 0, 0.95)",
-    justifyContent: "space-between",
-    zIndex: 999999,
-  },
-  lightboxHeader: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    paddingTop: Platform.OS === "ios" ? 52 : 30,
-    paddingHorizontal: 16,
-    paddingBottom: 12,
-    zIndex: 10,
-  },
-  lightboxButton: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    backgroundColor: "rgba(255, 255, 255, 0.2)",
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 20,
-  },
-  lightboxCloseButton: {
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    backgroundColor: "rgba(239, 68, 68, 0.9)",
-  },
-  lightboxButtonText: {
-    color: "#FFFFFF",
-    fontSize: 12,
-    fontWeight: "600",
-  },
-  lightboxImageScrollContent: {
-    flexGrow: 1,
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  lightboxFullImage: {
-    width: "100%",
-    height: 480,
-  },
-  lightboxFullImageZoomed: {
-    width: 650,
-    height: 650,
-  },
-  lightboxFooter: {
-    alignItems: "center",
-    paddingBottom: Platform.OS === "ios" ? 36 : 20,
-    paddingTop: 8,
-  },
-  lightboxFooterCloseBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    backgroundColor: "rgba(255, 255, 255, 0.15)",
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: "rgba(255, 255, 255, 0.25)",
-  },
-  lightboxFooterText: {
-    color: "#FFFFFF",
-    fontSize: 12,
     fontWeight: "600",
   },
   messageText: {
