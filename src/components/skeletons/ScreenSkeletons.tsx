@@ -474,6 +474,196 @@ export function SkeletonServiceList({
   );
 }
 
+interface SkeletonAccountServiceCardProps extends SkeletonThemeProps {
+  style?: StyleProp<ViewStyle>;
+}
+
+/**
+ * Tarjeta de servicio publicada (vista dueño). Reproduce la geometría de
+ * `ServiceCard` para que el reemplazo por contenido real no mueva el layout.
+ */
+export const SkeletonAccountServiceCard = React.memo(
+  function SkeletonAccountServiceCard({
+    style,
+    ...theme
+  }: SkeletonAccountServiceCardProps) {
+    const s = useSkeletonSurface(theme);
+
+    return (
+      <SkeletonCardShell
+        backgroundColor={s.surface}
+        borderColor={s.border}
+        padding={16}
+        borderRadius={16}
+        style={style}
+      >
+        <View style={styles.between}>
+          <SkeletonBlock
+            color={s.block}
+            width={92}
+            height={20}
+            borderRadius={20}
+          />
+          <SkeletonBlock
+            color={s.block}
+            width={78}
+            height={20}
+            borderRadius={20}
+          />
+        </View>
+
+        <View style={[styles.accountServiceRow, styles.blockSpacing]}>
+          <SkeletonBlock
+            color={s.block}
+            width={90}
+            height={90}
+            borderRadius={12}
+          />
+          <View style={styles.flex}>
+            <SkeletonBlock color={s.block} width="82%" height={16} />
+            <SkeletonBlock color={s.block} width="100%" height={10} />
+            <SkeletonBlock color={s.block} width="62%" height={10} />
+            <View style={[styles.between, styles.accountServiceMetrics]}>
+              <SkeletonBlock color={s.block} width="30%" height={10} />
+              <SkeletonBlock color={s.block} width={72} height={14} />
+            </View>
+          </View>
+        </View>
+
+        <View
+          style={[
+            styles.accountServiceActions,
+            styles.blockSpacing,
+            { borderTopColor: s.border },
+          ]}
+        >
+          <SkeletonBlock
+            color={s.block}
+            width="30%"
+            height={28}
+            borderRadius={10}
+          />
+          <SkeletonBlock
+            color={s.block}
+            width="30%"
+            height={28}
+            borderRadius={10}
+          />
+          <SkeletonBlock
+            color={s.block}
+            width="30%"
+            height={28}
+            borderRadius={10}
+          />
+        </View>
+      </SkeletonCardShell>
+    );
+  },
+);
+
+interface SkeletonAccountServiceListProps extends SkeletonThemeProps {
+  rows?: number;
+  style?: StyleProp<ViewStyle>;
+}
+
+/** Lista de servicios publicados con un único pulso para todo el bloque. */
+export function SkeletonAccountServiceList({
+  rows = 2,
+  style,
+  ...theme
+}: SkeletonAccountServiceListProps) {
+  return (
+    <SkeletonSection label="Cargando servicios" style={style} {...theme}>
+      <View style={styles.accountServiceList}>
+        {Array.from({ length: rows }).map((_, index) => (
+          <SkeletonAccountServiceCard key={index} {...theme} />
+        ))}
+      </View>
+    </SkeletonSection>
+  );
+}
+
+interface SkeletonAccountDetailsBodyProps extends SkeletonThemeProps {
+  serviceRows?: number;
+  style?: StyleProp<ViewStyle>;
+}
+
+/**
+ * Cuerpo neutro de "Detalles de la Cuenta" mientras se resuelve el estado del
+ * perfil. No asume un caso (cliente/profesional) y usa un solo pulso, así el
+ * swap a contenido real no cambia el alto de forma brusca.
+ */
+export const SkeletonAccountDetailsBody = React.memo(
+  function SkeletonAccountDetailsBody({
+    serviceRows = 1,
+    style,
+    ...theme
+  }: SkeletonAccountDetailsBodyProps) {
+    const s = useSkeletonSurface(theme);
+
+    return (
+      <SkeletonSection
+        label="Cargando detalles de la cuenta"
+        style={style}
+        {...theme}
+      >
+        <View style={styles.accountBody}>
+          <SkeletonCardShell
+            backgroundColor={s.surface}
+            borderColor={s.border}
+            padding={16}
+            borderRadius={16}
+          >
+            <View style={styles.accountStatusHeader}>
+              <SkeletonCircle color={s.block} size={44} />
+              <View style={styles.flex}>
+                <SkeletonBlock color={s.block} width="58%" height={15} />
+                <SkeletonBlock color={s.block} width="42%" height={10} />
+              </View>
+            </View>
+            <SkeletonText
+              color={s.block}
+              lines={2}
+              lineHeight={10}
+              gap={7}
+              lastLineWidth="72%"
+              style={styles.blockSpacing}
+            />
+            <SkeletonBlock
+              color={s.block}
+              width="100%"
+              height={12}
+              borderRadius={6}
+              style={styles.blockSpacing}
+            />
+          </SkeletonCardShell>
+
+          <SkeletonBlock
+            color={s.block}
+            width="100%"
+            height={52}
+            borderRadius={16}
+          />
+
+          <View style={styles.between}>
+            <SkeletonBlock color={s.block} width="46%" height={12} />
+            <SkeletonBlock
+              color={s.block}
+              width={86}
+              height={20}
+              borderRadius={10}
+            />
+          </View>
+
+          {Array.from({ length: serviceRows }).map((_, index) => (
+            <SkeletonAccountServiceCard key={index} {...theme} />
+          ))}
+        </View>
+      </SkeletonSection>
+    );
+  },
+);
+
 interface SkeletonReviewRowProps extends SkeletonThemeProps {
   rows?: number;
 }
@@ -864,6 +1054,33 @@ const styles = StyleSheet.create({
   },
   chipWrap: {
     gap: 6,
+  },
+  accountBody: {
+    gap: 16,
+  },
+  accountStatusHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+  },
+  accountServiceList: {
+    gap: 16,
+  },
+  accountServiceRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 14,
+  },
+  accountServiceMetrics: {
+    marginTop: 8,
+  },
+  accountServiceActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "flex-end",
+    gap: 8,
+    paddingTop: 12,
+    borderTopWidth: 1,
   },
   avatarCenter: {
     alignItems: "center",
