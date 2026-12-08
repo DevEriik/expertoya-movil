@@ -1,4 +1,4 @@
-import { useFocusEffect, useRouter } from '@/navigation/routerCompat';
+import { useFocusEffect, useRouter } from "@/navigation/routerCompat";
 import React, { useCallback, useMemo, useRef, useState } from "react";
 
 import {
@@ -16,11 +16,11 @@ import {
   View,
 } from "react-native";
 
-import { Ionicons } from '@/components/ui/VectorIcons';
+import { Ionicons } from "@/components/ui/VectorIcons";
+import { DocumentPicker, ImagePicker } from "@/utils/mediaPicker";
 import DateTimePicker, {
   DateTimePickerEvent,
 } from "@react-native-community/datetimepicker";
-import { DocumentPicker, ImagePicker } from "@/utils/mediaPicker";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { SkeletonForm } from "@/components/skeletons/ScreenSkeletons";
@@ -270,7 +270,7 @@ export default function EditProfileScreen() {
   const colors = useTheme();
   const { isDarkMode: isDark, highContrast } = useAccessibility();
 
-  const { usuario, login, token} = useAuth();
+  const { usuario, login, token } = useAuth();
 
   const admin = isAdmin(usuario?.rol);
   const showClientCTA = isCliente(usuario?.rol);
@@ -360,6 +360,13 @@ export default function EditProfileScreen() {
   const [bioGeneratedSuccess, setBioGeneratedSuccess] = useState(false);
   const [bioHistory, setBioHistory] = useState<string[]>([]);
   const [bioElapsedSeconds, setBioElapsedSeconds] = useState(0);
+  const [saveAlertModal, setSaveAlertModal] = useState<{
+    visible: boolean;
+    variant: AppAlertVariant;
+    title: string;
+    message: string;
+    onConfirm?: () => void;
+  } | null>(null);
 
   const [oficiosList, setOficiosList] =
     useState<OficioItem[]>(OFICIOS_CATALOGO);
@@ -686,7 +693,11 @@ export default function EditProfileScreen() {
         if (showProFields && oficiosResponse?.ok) {
           try {
             const dataOficios = await oficiosResponse.json();
-            if (active && Array.isArray(dataOficios) && dataOficios.length > 0) {
+            if (
+              active &&
+              Array.isArray(dataOficios) &&
+              dataOficios.length > 0
+            ) {
               const merged: OficioItem[] = dataOficios.map((o: any) => {
                 const fallback = OFICIOS_CATALOGO.find(
                   (c) => c.id === Number(o.id),
@@ -739,7 +750,10 @@ export default function EditProfileScreen() {
           } catch (errDispo) {
             console.warn("Error procesando disponibilidad:", errDispo);
           }
-        } else if (showProFields && disponibilidadResult.status === "rejected") {
+        } else if (
+          showProFields &&
+          disponibilidadResult.status === "rejected"
+        ) {
           console.warn(
             "Error cargando disponibilidad:",
             disponibilidadResult.reason,
@@ -879,7 +893,8 @@ export default function EditProfileScreen() {
       }
 
       const fotoToSend =
-        updatedFotoUrl || (!isEphemeralUri && avatarUri ? avatarUri : undefined);
+        updatedFotoUrl ||
+        (!isEphemeralUri && avatarUri ? avatarUri : undefined);
 
       setSaveStage(
         showProFields
@@ -1012,7 +1027,8 @@ export default function EditProfileScreen() {
             "Error al actualizar el perfil.";
         } else if (perfilResult.status === "rejected") {
           perfilError =
-            perfilResult.reason?.message || "Error de red al guardar el perfil.";
+            perfilResult.reason?.message ||
+            "Error de red al guardar el perfil.";
         }
       }
 
@@ -1072,17 +1088,26 @@ export default function EditProfileScreen() {
       invalidatePublicServicesCache(usuario?.id);
 
       if (perfilOk && disponibilidadOk) {
-        Alert.alert("Éxito", "Tus datos han sido guardados exitosamente.", [
-          { text: "Aceptar", onPress: () => router.back() },
-        ]);
+        setSaveAlertModal({
+          visible: true,
+          variant: "success",
+          title: "¡Cambios guardados!",
+          message: "Tus datos han sido guardados exitosamente.",
+          onConfirm: () => {
+            setSaveAlertModal(null);
+            router.back();
+          },
+        });
       } else {
         const seccion = !perfilOk ? "tu perfil" : "tu disponibilidad";
         const detalle = !perfilOk ? perfilError : disponibilidadError;
-        Alert.alert(
-          "Guardado parcial",
-          `No pudimos guardar ${seccion}: ${detalle}. Tus datos siguen en el formulario para que reintentes.`,
-          [{ text: "Aceptar" }],
-        );
+        setSaveAlertModal({
+          visible: true,
+          variant: "warning",
+          title: "Guardado parcial",
+          message: `No pudimos guardar ${seccion}: ${detalle}. Tus datos siguen en el formulario para que reintentes.`,
+          onConfirm: () => setSaveAlertModal(null),
+        });
       }
     } catch (error: any) {
       console.warn("Error al guardar el perfil:", error);
@@ -1513,7 +1538,8 @@ export default function EditProfileScreen() {
                         fontWeight: "600",
                       }}
                     >
-                      ✓ Biografía generada. Podés editarla o tocar el botón para ver otra alternativa.
+                      ✓ Biografía generada. Podés editarla o tocar el botón para
+                      ver otra alternativa.
                     </Text>
                   )}
                   <TextInput
@@ -2187,6 +2213,20 @@ export default function EditProfileScreen() {
               }))}
           />
         </React.Suspense>
+      )}
+
+      {saveAlertModal && (
+        <AppAlertModal
+          visible={saveAlertModal.visible}
+          variant={saveAlertModal.variant}
+          title={saveAlertModal.title}
+          message={saveAlertModal.message}
+          primaryLabel="Aceptar"
+          onPrimaryPress={
+            saveAlertModal.onConfirm || (() => setSaveAlertModal(null))
+          }
+          onClose={() => setSaveAlertModal(null)}
+        />
       )}
     </KeyboardAvoidingView>
   );

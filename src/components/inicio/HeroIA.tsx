@@ -1,7 +1,9 @@
+import AppAlertModal from "@/components/AppAlertModal";
 import { useAccessibility } from "@/context/AccessibilityContext";
 import { useTheme } from "@/hooks/use-theme";
 import { useDiagnosticoIA } from "@/hooks/useDiagnosticoIA";
 import { Ionicons, MaterialCommunityIcons } from '@/components/ui/VectorIcons';
+import React, { useEffect, useState } from "react";
 import {
   Image,
   StyleSheet,
@@ -11,6 +13,71 @@ import {
   View,
 } from "react-native";
 import { ResultadosIA } from "./ResultadosIA";
+
+const AI_WAIT_MESSAGES = [
+  "Tu consulta me resultó más compleja de lo que esperaba, dame unos segundos para responderte...",
+  "Estoy analizando los detalles del problema para recomendarte al especialista ideal...",
+  "Casi listo, verificando qué oficio resuelve mejor tu situación...",
+];
+
+function TypewriterWaitMessage({
+  active,
+  color,
+  fontSize,
+}: {
+  active: boolean;
+  color: string;
+  fontSize: number;
+}) {
+  const [visible, setVisible] = useState(false);
+  const [msgIndex, setMsgIndex] = useState(0);
+  const [charCount, setCharCount] = useState(0);
+
+  useEffect(() => {
+    if (!active) {
+      setVisible(false);
+      setMsgIndex(0);
+      setCharCount(0);
+      return;
+    }
+
+    const delayTimer = setTimeout(() => {
+      setVisible(true);
+      setMsgIndex(0);
+      setCharCount(0);
+    }, 2500);
+
+    return () => clearTimeout(delayTimer);
+  }, [active]);
+
+  useEffect(() => {
+    if (!active || !visible) return;
+    const target = AI_WAIT_MESSAGES[msgIndex];
+
+    if (charCount < target.length) {
+      const typeTimer = setTimeout(() => {
+        setCharCount((c) => c + 1);
+      }, 28);
+      return () => clearTimeout(typeTimer);
+    }
+
+    const nextMsgTimer = setTimeout(() => {
+      setMsgIndex((i) => (i + 1) % AI_WAIT_MESSAGES.length);
+      setCharCount(0);
+    }, 3200);
+    return () => clearTimeout(nextMsgTimer);
+  }, [active, visible, msgIndex, charCount]);
+
+  if (!active || !visible) return null;
+
+  const text = AI_WAIT_MESSAGES[msgIndex].slice(0, charCount);
+  return (
+    <Text style={[styles.typewriterText, { color, fontSize }]}>
+      {text}
+      <Text style={{ opacity: 0.6 }}>|</Text>
+    </Text>
+  );
+}
 
 export function HeroIA() {
   const colors = useTheme();
@@ -29,6 +96,8 @@ export function HeroIA() {
     seleccionarDeGaleria,
     quitarFoto,
     enviarConsulta,
+    alertState,
+    dismissAlert,
   } = useDiagnosticoIA();
 
   return (
@@ -257,10 +326,31 @@ export function HeroIA() {
             </Text>
           </TouchableOpacity>
         </View>
+
+        <TypewriterWaitMessage
+          active={isLoading}
+          color={colors.textSecondary}
+          fontSize={scaleFont(13)}
+        />
       </View>
 
       {/* Renderizado de Resultados Modularizado */}
       <ResultadosIA oficios={oficios} isLoading={isLoading} />
+
+      {alertState && (
+        <AppAlertModal
+          visible={alertState.visible}
+          variant={alertState.variant}
+          icon={alertState.icon}
+          title={alertState.title}
+          message={alertState.message}
+          primaryLabel={alertState.primaryLabel}
+          onPrimaryPress={alertState.onPrimaryPress || dismissAlert}
+          secondaryLabel={alertState.secondaryLabel}
+          onSecondaryPress={alertState.onSecondaryPress}
+          onClose={dismissAlert}
+        />
+      )}
     </View>
   );
 }
@@ -352,4 +442,12 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   aiButtonText: { fontWeight: "700", marginLeft: 8 },
+  typewriterText: {
+    width: "100%",
+    fontStyle: "italic",
+    textAlign: "center",
+    marginTop: 12,
+    paddingHorizontal: 8,
+    lineHeight: 19,
+  },
 });

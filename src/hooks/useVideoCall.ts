@@ -5,6 +5,7 @@ let DailyCache: any;
 
 // Se resuelve únicamente cuando la llamada se inicia (no al importar el hook).
 function getDaily(): any {
+  if (Platform.OS === 'web') return null;
   if (DailyCache !== undefined) return DailyCache;
   try {
     DailyCache =
@@ -254,17 +255,32 @@ export function useVideoCall({
         }
       }
 
-      if (cancelled || !call) return;
+      if (cancelled || !call || typeof call.on !== 'function') {
+        if (!cancelled && call && typeof call.on !== 'function') {
+          setCallState('connected');
+        }
+        return;
+      }
       callObjectRef.current = call;
 
       call.on('joined-meeting', () => {
         if (Platform.OS !== 'web' && typeof call.setNativeInCallAudioMode === 'function') {
           try {
-            call.setNativeInCallAudioMode('video');
+            const currentMode =
+              typeof call.nativeInCallAudioMode === 'function'
+                ? call.nativeInCallAudioMode()
+                : null;
+            if (currentMode !== 'video') {
+              call.setNativeInCallAudioMode('video');
+            }
           } catch {}
         }
-        if (Platform.OS === 'android' && typeof call.setAudioDevice === 'function') {
-          call.setAudioDevice('SPEAKER_PHONE').catch(() => {});
+        if (typeof call.updateSendSettings === 'function') {
+          try {
+            Promise.resolve(
+              call.updateSendSettings({ video: { maxQuality: 'medium' } }),
+            ).catch(() => {});
+          } catch {}
         }
         if (typeof call.setLocalAudio === 'function') {
           try {
@@ -282,9 +298,6 @@ export function useVideoCall({
       });
 
       call.on('participant-joined', (evt: any) => {
-        if (Platform.OS === 'android' && typeof call.setAudioDevice === 'function') {
-          call.setAudioDevice('SPEAKER_PHONE').catch(() => {});
-        }
         setRemoteParticipant(evt.participant);
         syncParticipants(call);
       });
@@ -347,22 +360,11 @@ export function useVideoCall({
         setCallState('error');
       });
 
-      if (Platform.OS !== 'web' && typeof call.setNativeInCallAudioMode === 'function') {
-        try {
-          call.setNativeInCallAudioMode('video');
-        } catch (e) {
-          console.warn('[useVideoCall] Error configurando modo audio nativo:', e);
-        }
-      }
-
       const joinOptions: any = {
         url: roomUrl,
         userName: userName || 'Usuario ExpertoYa',
-        audioSource: true,
-        videoSource: true,
         startAudioOff: false,
         startVideoOff: false,
-        subscribeToTracksAutomatically: true,
       };
 
       call.join(joinOptions).catch((err: any) => {
