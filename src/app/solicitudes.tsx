@@ -1,10 +1,12 @@
+import { useAccessibility } from "@/context/AccessibilityContext";
+import { SkeletonSolicitudList } from "@/components/skeletons/ScreenSkeletons";
 import { useTheme } from "@/hooks/use-theme";
 import { apiClient } from "@/utils/api";
+import { peekCachedJson } from "@/utils/apiCache";
 import { Ionicons } from '@/components/ui/VectorIcons';
-import { useRouter } from '@/navigation/routerCompat';
+import { useRouter } from "@/navigation/routerCompat";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  ActivityIndicator,
   Alert,
   FlatList,
   Platform,
@@ -202,11 +204,17 @@ const SolicitudRecibidaCard = React.memo(function SolicitudRecibidaCard({
 
 export default function SolicitudesProfesionalScreen() {
   const colors = useTheme();
+  const { isDarkMode: isDark, highContrast } = useAccessibility();
   const router = useRouter();
   const insets = useSafeAreaInsets();
 
-  const [solicitudes, setSolicitudes] = useState<SolicitudRecibida[]>([]);
-  const [loading, setLoading] = useState(true);
+  const cachedSolicitudes = peekCachedJson<{ data?: SolicitudRecibida[] }>(
+    "/api/solicitudes/recibidas",
+  );
+  const [solicitudes, setSolicitudes] = useState<SolicitudRecibida[]>(
+    () => cachedSolicitudes?.data ?? [],
+  );
+  const [loading, setLoading] = useState(() => cachedSolicitudes === null);
   const [refreshing, setRefreshing] = useState(false);
   const [filtroTab, setFiltroTab] = useState<
     "PENDIENTE" | "ACEPTADO" | "RECHAZADO"
@@ -292,13 +300,7 @@ export default function SolicitudesProfesionalScreen() {
     [],
   );
 
-  if (loading && !refreshing) {
-    return (
-      <View style={[styles.center, { backgroundColor: colors.background }]}>
-        <ActivityIndicator size="large" color="#FFB74D" />
-      </View>
-    );
-  }
+  const showSkeleton = loading && solicitudes.length === 0;
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
@@ -392,22 +394,31 @@ export default function SolicitudesProfesionalScreen() {
         }
         contentContainerStyle={styles.listContent}
         ListEmptyComponent={
-          <View style={styles.centerEmpty}>
-            <Ionicons
-              name="documents-outline"
-              size={56}
-              color={colors.textSecondary}
+          showSkeleton ? (
+            <SkeletonSolicitudList
+              colors={colors}
+              isDark={isDark}
+              highContrast={highContrast}
+              variant="recibida"
             />
-            <Text style={[styles.emptyText, { color: colors.textSecondary }]}>
-              No hay solicitudes{" "}
-              {filtroTab === "PENDIENTE"
-                ? "pendientes"
-                : filtroTab === "ACEPTADO"
-                  ? "aceptadas"
-                  : "rechazadas"}{" "}
-              en este momento.
-            </Text>
-          </View>
+          ) : (
+            <View style={styles.centerEmpty}>
+              <Ionicons
+                name="documents-outline"
+                size={56}
+                color={colors.textSecondary}
+              />
+              <Text style={[styles.emptyText, { color: colors.textSecondary }]}>
+                No hay solicitudes{" "}
+                {filtroTab === "PENDIENTE"
+                  ? "pendientes"
+                  : filtroTab === "ACEPTADO"
+                    ? "aceptadas"
+                    : "rechazadas"}{" "}
+                en este momento.
+              </Text>
+            </View>
+          )
         }
         renderItem={renderItem}
         initialNumToRender={8}

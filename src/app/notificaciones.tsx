@@ -1,20 +1,22 @@
 import { SettingsHeader } from "@/components/SettingsHeader";
+import { SkeletonNotificationList } from "@/components/skeletons/ScreenSkeletons";
 import { Ionicons } from "@/components/ui/VectorIcons";
 import { useAccessibility } from "@/context/AccessibilityContext";
 import { useTheme } from "@/hooks/use-theme";
 import { useFocusEffect, useRouter } from "@/navigation/routerCompat";
 import { apiClient } from "@/utils/api";
+import { peekCachedJson } from "@/utils/apiCache";
 import { clearBadge, syncBadgeCount } from "@/utils/badge";
 import { resolverRutaNotificacion } from "@/utils/notificationRouting";
 import { setCachedUnreadCount } from "@/utils/notificationsBadgeCache";
 import React, {
   useCallback,
   useMemo,
+  useRef,
   useState,
   type ComponentProps,
 } from "react";
 import {
-  ActivityIndicator,
   Platform,
   RefreshControl,
   ScrollView,
@@ -227,18 +229,33 @@ const NotificacionRow = React.memo(function NotificacionRow({
 export default function NotificacionesScreen() {
   const router = useRouter();
   const colors = useTheme();
-  const { isDarkMode: isDark } = useAccessibility();
+  const { isDarkMode: isDark, highContrast } = useAccessibility();
 
-  const [items, setItems] = useState<NotificacionItem[]>([]);
-  const [noLeidas, setNoLeidas] = useState(0);
+  const cachedNotificaciones = peekCachedJson<{
+    data?: NotificacionItem[];
+    noLeidas?: number;
+  }>("/api/notificaciones?limit=50");
+  const [items, setItems] = useState<NotificacionItem[]>(
+    () => cachedNotificaciones?.data ?? [],
+  );
+  const itemsRef = useRef<NotificacionItem[]>([]);
+  itemsRef.current = items;
+  const [noLeidas, setNoLeidas] = useState(
+    () => Number(cachedNotificaciones?.noLeidas) || 0,
+  );
   const [filtro, setFiltro] = useState<FilterKey>("TODAS");
-  const [cargando, setCargando] = useState(true);
+  const [cargando, setCargando] = useState(
+    () => cachedNotificaciones === null,
+  );
   const [refrescando, setRefrescando] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const cargar = useCallback(async (modo: "inicial" | "refresh") => {
-    if (modo === "refresh") setRefrescando(true);
-    else setCargando(true);
+    if (modo === "refresh" || itemsRef.current.length > 0) {
+      setRefrescando(true);
+    } else {
+      setCargando(true);
+    }
 
     setError(null);
 
@@ -471,10 +488,14 @@ export default function NotificacionesScreen() {
         </ScrollView>
       </View>
 
-      {cargando ? (
-        <View style={styles.center}>
-          <ActivityIndicator size="large" color={colors.primary} />
-        </View>
+      {cargando && items.length === 0 ? (
+        <SkeletonNotificationList
+          colors={colors}
+          isDark={isDark}
+          highContrast={highContrast}
+          rows={4}
+          style={styles.skeletonContent}
+        />
       ) : (
         <SectionList
           sections={sections}
@@ -584,6 +605,10 @@ const styles = StyleSheet.create({
   filterChipText: {
     fontSize: 13,
     fontWeight: "700",
+  },
+  skeletonContent: {
+    paddingHorizontal: 16,
+    paddingTop: 16,
   },
   listContent: { paddingHorizontal: 16, paddingBottom: 40, paddingTop: 8 },
   emptyContainer: { flexGrow: 1 },

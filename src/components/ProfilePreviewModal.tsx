@@ -1,3 +1,8 @@
+import {
+  SkeletonReviewRows,
+  SkeletonServiceList,
+} from "@/components/skeletons/ScreenSkeletons";
+import { SkeletonBlock, SkeletonPulse } from "@/components/ui/Skeleton";
 import { useAccessibility } from "@/context/AccessibilityContext";
 import { useAuth } from "@/context/AuthContext";
 import { useTheme } from "@/hooks/use-theme";
@@ -67,18 +72,13 @@ function SkeletonLine({
   style?: object;
 }) {
   return (
-    <View
-      style={[
-        {
-          width,
-          height,
-          borderRadius: height / 2,
-          backgroundColor: isDark
-            ? "rgba(255,255,255,0.10)"
-            : "rgba(148,163,184,0.22)",
-        },
-        style,
-      ]}
+    <SkeletonBlock
+      color={
+        isDark ? "rgba(255,255,255,0.10)" : "rgba(148,163,184,0.22)"
+      }
+      width={width}
+      height={height}
+      style={style}
     />
   );
 }
@@ -129,7 +129,7 @@ export default function ProfilePreviewModal({
 }: ProfilePreviewModalProps) {
   const insets = useSafeAreaInsets();
   const colors = useTheme();
-  const { isDarkMode: isDark } = useAccessibility();
+  const { isDarkMode: isDark, highContrast } = useAccessibility();
 
   const [activeServices, setActiveServices] = useState<ServicioPublicadoItem[]>(
     servicios || [],
@@ -793,11 +793,13 @@ export default function ProfilePreviewModal({
             </Text>
 
             {mostrarSkeletonBio ? (
-              <View style={{ gap: 8, marginBottom: 12 }}>
-                <SkeletonLine isDark={isDark} width="100%" />
-                <SkeletonLine isDark={isDark} width="92%" />
-                <SkeletonLine isDark={isDark} width="70%" />
-              </View>
+              <SkeletonPulse>
+                <View style={{ gap: 8, marginBottom: 12 }}>
+                  <SkeletonLine isDark={isDark} width="100%" />
+                  <SkeletonLine isDark={isDark} width="92%" />
+                  <SkeletonLine isDark={isDark} width="70%" />
+                </View>
+              </SkeletonPulse>
             ) : (
               <Text
                 style={[
@@ -862,28 +864,30 @@ export default function ProfilePreviewModal({
             </View>
 
             {mostrarSkeletonHorarios ? (
-              <View style={styles.horariosList}>
-                {[0, 1, 2].map((idx) => (
-                  <View
-                    key={`skeleton-horario-${idx}`}
-                    style={[
-                      styles.horarioRow,
-                      {
-                        backgroundColor: isDark
-                          ? "rgba(255,255,255,0.04)"
-                          : "#F8FAFC",
-                        borderColor: isDark ? "#2A3649" : "#E2E8F0",
-                      },
-                    ]}
-                  >
-                    <SkeletonLine
-                      isDark={isDark}
-                      width={idx === 1 ? "38%" : "46%"}
-                    />
-                    <SkeletonLine isDark={isDark} width="30%" height={18} />
-                  </View>
-                ))}
-              </View>
+              <SkeletonPulse>
+                <View style={styles.horariosList}>
+                  {[0, 1, 2].map((idx) => (
+                    <View
+                      key={`skeleton-horario-${idx}`}
+                      style={[
+                        styles.horarioRow,
+                        {
+                          backgroundColor: isDark
+                            ? "rgba(255,255,255,0.04)"
+                            : "#F8FAFC",
+                          borderColor: isDark ? "#2A3649" : "#E2E8F0",
+                        },
+                      ]}
+                    >
+                      <SkeletonLine
+                        isDark={isDark}
+                        width={idx === 1 ? "38%" : "46%"}
+                      />
+                      <SkeletonLine isDark={isDark} width="30%" height={18} />
+                    </View>
+                  ))}
+                </View>
+              </SkeletonPulse>
             ) : effectiveHorarios.length === 0 ? (
               <Text
                 style={{
@@ -951,27 +955,13 @@ export default function ProfilePreviewModal({
             </View>
 
             {cargandoServicios && activeServices.length === 0 ? (
-              <View
-                style={{
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: 8,
-                  marginVertical: 8,
-                }}
-              >
-                <ActivityIndicator
-                  size="small"
-                  color={isDark ? "#FFB74D" : "#FF8C00"}
-                />
-                <Text
-                  style={{
-                    color: isDark ? "#94A3B8" : "#60646C",
-                    fontSize: 13,
-                  }}
-                >
-                  Cargando servicios...
-                </Text>
-              </View>
+              <SkeletonServiceList
+                colors={colors}
+                isDark={isDark}
+                highContrast={highContrast}
+                rows={2}
+                style={{ marginVertical: 8 }}
+              />
             ) : activeServices.length === 0 ? (
               <Text
                 style={{
@@ -1100,10 +1090,13 @@ export default function ProfilePreviewModal({
               </View>
             </View>
 
-            {cargandoReviews ? (
-              <View style={{ paddingVertical: 24, alignItems: "center" }}>
-                <ActivityIndicator color="#FF8C00" size="small" />
-              </View>
+            {cargandoReviews && reviews.length === 0 ? (
+              <SkeletonReviewRows
+                colors={colors}
+                isDark={isDark}
+                highContrast={highContrast}
+                rows={3}
+              />
             ) : reviews.length === 0 ? (
               <View
                 style={[

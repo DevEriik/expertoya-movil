@@ -1,13 +1,11 @@
 import { Fragment } from "react";
-import {
-  ActivityIndicator,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-} from "react-native";
+import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { Ionicons } from "@/components/ui/VectorIcons";
-import { SkeletonBlock, SkeletonPulse } from "@/components/ui/Skeleton";
+import {
+  SkeletonBlock,
+  SkeletonInline,
+  SkeletonPulse,
+} from "@/components/ui/Skeleton";
 import { useAccessibility } from "@/context/AccessibilityContext";
 import { useTheme } from "@/hooks/use-theme";
 import type { EscrowResumenViewModel } from "@/hooks/useEscrowBalance";
@@ -241,9 +239,10 @@ export function EscrowBalanceCard({
             DINERO A RECIBIR
           </Text>
           {refreshing && (
-            <ActivityIndicator
-              size="small"
-              color="rgba(255,255,255,0.85)"
+            <SkeletonInline
+              color="rgba(255,255,255,0.55)"
+              width={44}
+              height={6}
             />
           )}
         </View>

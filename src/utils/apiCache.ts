@@ -153,6 +153,29 @@ export function writeCacheEntry(
   }
 }
 
+/**
+ * Lee una entrada de la caché en memoria sin await, para hidratar el estado
+ * inicial de una pantalla antes del primer render. Devuelve null si la
+ * entrada ya superó su ventana stale o no existe en memoria.
+ */
+export function peekCacheEntry(key: string): ApiCacheEntry | null {
+  const entry = memoryCache.get(key);
+  if (!entry) return null;
+
+  if (Date.now() > entry.staleUntil) {
+    memoryCache.delete(key);
+    return null;
+  }
+
+  return entry;
+}
+
+/** Variante tipada para endpoints GET. */
+export function peekCachedJson<T>(endpoint: string): T | null {
+  const entry = peekCacheEntry(`GET:${endpoint}`);
+  return entry ? (entry.data as T) : null;
+}
+
 export function createCachedResponse(entry: ApiCacheEntry): Response {
   const body = entry.data === undefined ? "null" : JSON.stringify(entry.data);
   return new Response(body, {
