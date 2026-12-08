@@ -1,13 +1,15 @@
 import AbrirDisputaModal from "@/components/solicitudes/AbrirDisputaModal";
 import CreateReviewModal from "@/components/solicitudes/CreateReviewModal";
+import { SkeletonSolicitudList } from "@/components/skeletons/ScreenSkeletons";
+import { useAccessibility } from "@/context/AccessibilityContext";
 import { useTheme } from "@/hooks/use-theme";
 import { apiClient } from "@/utils/api";
+import { peekCachedJson } from "@/utils/apiCache";
 import type { DisputaData } from "@/utils/disputasApi";
 import { Ionicons } from '@/components/ui/VectorIcons';
 import { useRouter } from '@/navigation/routerCompat';
 import React, { useCallback, useEffect, useState } from "react";
 import {
-  ActivityIndicator,
   FlatList,
   Platform,
   StyleSheet,
@@ -299,10 +301,19 @@ const SolicitudCard = React.memo(function SolicitudCard({
 
 export default function MisSolicitudesScreen() {
   const colors = useTheme();
+  const { isDarkMode: isDark, highContrast } = useAccessibility();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const [solicitudes, setSolicitudes] = useState<SolicitudEnviada[]>([]);
-  const [loading, setLoading] = useState(true);
+  const cachedSolicitudes = peekCachedJson<
+    SolicitudEnviada[] | { data?: SolicitudEnviada[] }
+  >("/api/solicitudes/mias");
+  const cachedSolicitudesList = Array.isArray(cachedSolicitudes)
+    ? cachedSolicitudes
+    : (cachedSolicitudes?.data ?? []);
+  const [solicitudes, setSolicitudes] = useState<SolicitudEnviada[]>(
+    () => cachedSolicitudesList,
+  );
+  const [loading, setLoading] = useState(() => cachedSolicitudes === null);
   const [solicitudDisputa, setSolicitudDisputa] =
     useState<SolicitudEnviada | null>(null);
   const [selectedSolicitud, setSelectedSolicitud] =
@@ -362,13 +373,7 @@ export default function MisSolicitudesScreen() {
     [],
   );
 
-  if (loading) {
-    return (
-      <View style={[styles.center, { backgroundColor: colors.background }]}>
-        <ActivityIndicator size="large" color="#FFB74D" />
-      </View>
-    );
-  }
+  const showSkeleton = loading && solicitudes.length === 0;
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
@@ -402,7 +407,15 @@ export default function MisSolicitudesScreen() {
         <View style={{ width: 24 }} />
       </View>
 
-      {solicitudes.length === 0 ? (
+      {showSkeleton ? (
+        <SkeletonSolicitudList
+          colors={colors}
+          isDark={isDark}
+          highContrast={highContrast}
+          variant="enviada"
+          style={styles.listContent}
+        />
+      ) : solicitudes.length === 0 ? (
         <View style={styles.center}>
           <Ionicons
             name="document-text-outline"

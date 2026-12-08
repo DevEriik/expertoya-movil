@@ -1,3 +1,6 @@
+import { SkeletonPaymentDetail } from "@/components/skeletons/ScreenSkeletons";
+import { SkeletonInline } from "@/components/ui/Skeleton";
+import { useAccessibility } from "@/context/AccessibilityContext";
 import { useAuth } from "@/context/AuthContext";
 import { useTheme } from "@/hooks/use-theme";
 import { usePaymentDetails } from "@/hooks/usePaymentDetails";
@@ -208,6 +211,7 @@ export default function PagoSolicitudScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const colors = useTheme();
+  const { isDarkMode: isDark, highContrast } = useAccessibility();
   const { usuario } = useAuth();
 
   const params = useLocalSearchParams<{
@@ -397,12 +401,12 @@ export default function PagoSolicitudScreen() {
       </View>
 
       {loading && !details ? (
-        <View style={styles.center}>
-          <ActivityIndicator size="large" color={colors.primary} />
-          <Text style={[styles.loadingText, { color: colors.textSecondary }]}>
-            Consultando el pago...
-          </Text>
-        </View>
+        <SkeletonPaymentDetail
+          colors={colors}
+          isDark={isDark}
+          highContrast={highContrast}
+          style={{ paddingHorizontal: 16, paddingTop: 16 }}
+        />
       ) : error && !details ? (
         <View style={styles.center}>
           <Ionicons
@@ -502,7 +506,11 @@ export default function PagoSolicitudScreen() {
                 },
               ]}
             >
-              <ActivityIndicator size="small" color={colors.info} />
+              <SkeletonInline
+                color={colors.backgroundSelected}
+                width={52}
+                height={6}
+              />
               <Text style={[styles.pollingText, { color: colors.text }]}>
                 Procesando pago... verificando el estado automáticamente.
               </Text>

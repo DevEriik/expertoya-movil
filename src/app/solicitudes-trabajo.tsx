@@ -1,6 +1,8 @@
+import { SkeletonSolicitudList } from "@/components/skeletons/ScreenSkeletons";
 import { useAccessibility } from "@/context/AccessibilityContext";
 import { type Solicitud, useSolicitudes } from "@/hooks/useSolicitudes";
 import { useSolicitudesRealtime } from "@/hooks/useSolicitudesRealtime";
+import { useTheme } from "@/hooks/use-theme";
 import { Ionicons } from '@/components/ui/VectorIcons';
 import { useFocusEffect, useRouter } from '@/navigation/routerCompat';
 import { useCallback, useMemo, useState } from "react";
@@ -407,7 +409,8 @@ function SolicitudCard({
 export default function SolicitudesTrabajoScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { isDarkMode: isDark } = useAccessibility();
+  const { isDarkMode: isDark, highContrast } = useAccessibility();
+  const colors = useTheme();
   const c = paleta(isDark);
   const { obtenerRecibidas, aceptarSolicitud, rechazarSolicitud, abrirChat } =
     useSolicitudes();
@@ -591,26 +594,28 @@ export default function SolicitudesTrabajoScreen() {
         </View>
       )}
 
-      {cargando ? (
-        <View style={styles.centro}>
-          <ActivityIndicator size="large" color={c.naranja} />
-        </View>
-      ) : (
-        <ScrollView
-          contentContainerStyle={styles.scrollContenido}
-          showsVerticalScrollIndicator={false}
-          refreshControl={
-            <RefreshControl
-              refreshing={refrescando}
-              onRefresh={() => {
-                setRefrescando(true);
-                cargar();
-              }}
-              tintColor={c.naranja}
+      <ScrollView
+        contentContainerStyle={styles.scrollContenido}
+        showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refrescando}
+            onRefresh={() => {
+              setRefrescando(true);
+              cargar();
+            }}
+            tintColor={c.naranja}
+          />
+        }
+      >
+          {cargando ? (
+            <SkeletonSolicitudList
+              colors={colors}
+              isDark={isDark}
+              highContrast={highContrast}
+              variant="trabajo"
             />
-          }
-        >
-          {lista.length === 0 ? (
+          ) : lista.length === 0 ? (
             <View style={styles.vacio}>
               <Ionicons name="file-tray-outline" size={56} color={c.suave} />
               <Text style={[styles.vacioTitulo, { color: c.titulo }]}>
@@ -647,8 +652,7 @@ export default function SolicitudesTrabajoScreen() {
               />
             ))
           )}
-        </ScrollView>
-      )}
+      </ScrollView>
     </View>
   );
 }

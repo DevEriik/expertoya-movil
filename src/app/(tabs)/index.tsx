@@ -1,3 +1,5 @@
+import { SkeletonProfessionalCarousel } from "@/components/skeletons/ScreenSkeletons";
+import { SkeletonInline } from "@/components/ui/Skeleton";
 import { Ionicons } from "@/components/ui/VectorIcons";
 import UserAvatar from "@/components/UserAvatar";
 import { useAccessibility } from "@/context/AccessibilityContext";
@@ -14,7 +16,6 @@ import {
 } from "@/utils/solicitudesRealtime";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
-  ActivityIndicator,
   Animated,
   AppState,
   InteractionManager,
@@ -170,7 +171,7 @@ function AnimatedScaleCard({
 export default function InicioScreen() {
   const router = useRouter();
   const colors = useTheme();
-  const { isDarkMode, scaleFont } = useAccessibility();
+  const { isDarkMode, highContrast, scaleFont } = useAccessibility();
   const { usuario } = useAuth();
   const { coords, getCurrentLocation } = useLocation();
 
@@ -553,17 +554,20 @@ export default function InicioScreen() {
           </Text>
         </View>
         {actualizando && destacados.length > 0 && (
-          <ActivityIndicator size="small" color={accentPrimary} />
+          <SkeletonInline
+            color={colors.backgroundSelected}
+            width={44}
+            height={6}
+          />
         )}
       </View>
 
       {loadingPros && destacados.length === 0 ? (
-        <View style={styles.proLoaderBox}>
-          <ActivityIndicator size="small" color={accentPrimary} />
-          <Text style={[styles.loaderText, { color: textMuted }]}>
-            Cargando profesionales...
-          </Text>
-        </View>
+        <SkeletonProfessionalCarousel
+          colors={colors}
+          isDark={isDarkMode}
+          highContrast={highContrast}
+        />
       ) : destacados.length === 0 ? (
         <View
           style={[
