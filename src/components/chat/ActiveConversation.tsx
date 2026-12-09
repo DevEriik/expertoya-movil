@@ -1,4 +1,5 @@
 import AppAlertModal from "@/components/AppAlertModal";
+import { AppAlert } from "@/context/AlertContext";
 import { SkeletonInline } from "@/components/ui/Skeleton";
 import { Ionicons } from "@/components/ui/VectorIcons";
 import UserAvatar from "@/components/UserAvatar";
@@ -22,7 +23,6 @@ import React, {
 } from "react";
 import {
   ActivityIndicator,
-  Alert,
   Animated,
   AppState,
   FlatList,
@@ -856,7 +856,7 @@ export const ActiveConversation: React.FC<Props> = ({
 
   const handleBloquearUsuario = async () => {
     if (!motivoBloqueo.trim()) {
-      Alert.alert(
+      AppAlert.alert(
         "Campo requerido",
         "Por favor selecciona un motivo para el bloqueo.",
       );
@@ -880,13 +880,13 @@ export const ActiveConversation: React.FC<Props> = ({
 
       setMostrarModalBloqueo(false);
       setDetalleBloqueo("");
-      Alert.alert(
+      AppAlert.alert(
         "Usuario Bloqueado",
         "Se ha bloqueado la comunicación y videollamadas con este usuario. La solicitud ha sido cerrada.",
       );
       recargarHistorial();
     } catch (err: any) {
-      Alert.alert("Error", err.message || "No se pudo completar el bloqueo");
+      AppAlert.alert("Error", err.message || "No se pudo completar el bloqueo");
     } finally {
       setBloqueando(false);
     }
@@ -894,7 +894,7 @@ export const ActiveConversation: React.FC<Props> = ({
 
   const handleDenunciarUsuario = async () => {
     if (!detalleDenuncia.trim()) {
-      Alert.alert(
+      AppAlert.alert(
         "Campo requerido",
         "Por favor describe los detalles de la denuncia.",
       );
@@ -920,7 +920,7 @@ export const ActiveConversation: React.FC<Props> = ({
 
       setMostrarModalDenuncia(false);
       setDetalleDenuncia("");
-      Alert.alert(
+      AppAlert.alert(
         "Denuncia Enviada",
         "Tu denuncia fue remitida a la bandeja de auditoría del Administrador para su resolución disciplinaria.",
       );
@@ -928,7 +928,7 @@ export const ActiveConversation: React.FC<Props> = ({
         recargarHistorial();
       }
     } catch (err: any) {
-      Alert.alert("Error", err.message || "No se pudo enviar la denuncia");
+      AppAlert.alert("Error", err.message || "No se pudo enviar la denuncia");
     } finally {
       setDenunciando(false);
     }
@@ -981,7 +981,7 @@ export const ActiveConversation: React.FC<Props> = ({
 
   const iniciarGrabacionAudio = async () => {
     if (estaBloqueado) {
-      Alert.alert(
+      AppAlert.alert(
         "Chat Cerrado",
         "No se pueden enviar mensajes de voz en este estado.",
       );
@@ -991,7 +991,7 @@ export const ActiveConversation: React.FC<Props> = ({
     try {
       if (Platform.OS === "web") {
         if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-          Alert.alert(
+          AppAlert.alert(
             "No soportado",
             "Tu navegador no soporta captura de audio directa.",
           );
@@ -1023,7 +1023,7 @@ export const ActiveConversation: React.FC<Props> = ({
         } = require("@/utils/audioCompat");
         const perm = await requestRecordingPermissionsAsync();
         if (!perm.granted) {
-          Alert.alert(
+          AppAlert.alert(
             "Permiso requerido",
             "Se requiere acceso al micrófono para grabar notas de voz.",
           );
@@ -1043,7 +1043,7 @@ export const ActiveConversation: React.FC<Props> = ({
       }
     } catch (err: any) {
       console.error("Error al iniciar grabación de audio:", err);
-      Alert.alert(
+      AppAlert.alert(
         "Micrófono",
         err?.message || "No se pudo acceder al micrófono.",
       );
@@ -1088,7 +1088,7 @@ export const ActiveConversation: React.FC<Props> = ({
       }
     } catch (err: any) {
       console.error("Error al detener y enviar audio:", err);
-      Alert.alert("Error", "No se pudo procesar la nota de voz.");
+      AppAlert.alert("Error", "No se pudo procesar la nota de voz.");
     }
   };
 
@@ -1289,7 +1289,7 @@ export const ActiveConversation: React.FC<Props> = ({
 
   const handleEnviarPropuesta = () => {
     if (!formPropuesta.fecha || !formPropuesta.hora) {
-      Alert.alert(
+      AppAlert.alert(
         "Datos requeridos",
         "Por favor ingresa la fecha y el horario estimado.",
       );
@@ -1328,7 +1328,7 @@ export const ActiveConversation: React.FC<Props> = ({
       } else {
         Linking.openURL(url).catch((err) => {
           console.warn("Error al abrir Google Calendar:", err);
-          Alert.alert("Error", "No se pudo abrir Google Calendar.");
+          AppAlert.alert("Error", "No se pudo abrir Google Calendar.");
         });
       }
     },
@@ -1339,7 +1339,7 @@ export const ActiveConversation: React.FC<Props> = ({
     async (mensajeId: string, propuesta: PropuestaVisitaData) => {
       const confirmText = `✅ ¡Visita técnica confirmada! Acordamos para el ${propuesta.fecha} (${propuesta.hora}). Presupuesto acordado: ${propuesta.presupuesto || "A convenir"}.`;
       await responderPropuesta(mensajeId, "ACEPTADA", confirmText);
-      Alert.alert(
+      AppAlert.alert(
         "¡Visita Confirmada!",
         `La visita técnica fue confirmada para el ${propuesta.fecha} (${propuesta.hora}). ¿Deseas agregar el recordatorio a tu Google Calendar?`,
         [
@@ -1546,7 +1546,7 @@ export const ActiveConversation: React.FC<Props> = ({
 
   const handleCameraPress = () => {
     if (estaBloqueado) {
-      Alert.alert(
+      AppAlert.alert(
         "Chat Cerrado",
         "No se pueden enviar fotografías en un trabajo finalizado o en disputa.",
       );
@@ -1556,7 +1556,7 @@ export const ActiveConversation: React.FC<Props> = ({
     if (token && usuario) {
       seleccionarYSubirFoto();
     } else {
-      Alert.alert(
+      AppAlert.alert(
         "Cámara",
         "Seleccionar foto del trabajo realizado para adjuntar.",
       );

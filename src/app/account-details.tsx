@@ -1,4 +1,5 @@
 import ConfirmDeleteModal from "@/components/ConfirmDeleteModal";
+import { AppAlert } from "@/context/AlertContext";
 import ServiceCard from "@/components/ServiceCard";
 import { SettingsHeader } from "@/components/SettingsHeader";
 import {
@@ -27,7 +28,6 @@ import {
 } from "@/utils/servicesStorage";
 import React, { useCallback, useEffect, useState } from "react";
 import {
-  Alert,
   DeviceEventEmitter,
   FlatList,
   Platform,
@@ -230,7 +230,7 @@ export default function AccountDetailsScreen() {
     try {
       await toggleServiceStatus(srv.id);
     } catch (err: any) {
-      Alert.alert("Límite de Servicios Activos", err.message);
+      AppAlert.alert("Límite de Servicios Activos", err.message);
     }
   }, []);
 
@@ -595,7 +595,7 @@ export default function AccountDetailsScreen() {
                   ]}
                   onPress={() => {
                     if (activeServicesCount >= MAX_ACTIVE_SERVICES) {
-                      Alert.alert(
+                      AppAlert.alert(
                         "Límite de Servicios Activos Alcanzado",
                         `Has alcanzado el límite inicial de ${MAX_ACTIVE_SERVICES} servicios activos. Puedes publicar nuevos servicios guardándolos como pausados, o pausar uno existente primero.`,
                         [
@@ -883,7 +883,7 @@ export default function AccountDetailsScreen() {
             if (Platform.OS === "web") {
               window.alert(err.message || "No se pudo eliminar el servicio.");
             } else {
-              Alert.alert(
+              AppAlert.alert(
                 "Error",
                 err.message || "No se pudo eliminar el servicio.",
               );

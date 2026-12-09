@@ -13,6 +13,12 @@ import { useTheme } from "@/hooks/use-theme";
 
 export type AppAlertVariant = "success" | "warning" | "danger" | "info";
 
+export interface AppAlertButton {
+  text: string;
+  style?: "default" | "cancel" | "destructive";
+  onPress?: () => void;
+}
+
 export interface AppAlertModalProps {
   visible: boolean;
   variant?: AppAlertVariant;
@@ -23,6 +29,7 @@ export interface AppAlertModalProps {
   onPrimaryPress: () => void;
   secondaryLabel?: string;
   onSecondaryPress?: () => void;
+  buttons?: AppAlertButton[];
   onClose?: () => void;
 }
 
@@ -81,6 +88,7 @@ export default function AppAlertModal({
   onPrimaryPress,
   secondaryLabel,
   onSecondaryPress,
+  buttons,
   onClose,
 }: AppAlertModalProps) {
   const colors = useTheme();
@@ -144,37 +152,88 @@ export default function AppAlertModal({
                 {message}
               </Text>
 
-              <View style={styles.actions}>
-                {Boolean(secondaryLabel && onSecondaryPress) && (
-                  <TouchableOpacity
-                    style={[
-                      styles.secondaryBtn,
-                      { backgroundColor: colors.backgroundSelected },
-                    ]}
-                    onPress={onSecondaryPress}
-                    activeOpacity={0.75}
-                  >
-                    <Text
-                      style={[
-                        styles.secondaryText,
-                        { color: isDark ? "#FFFFFF" : "#1A237E" },
-                      ]}
-                    >
-                      {secondaryLabel}
-                    </Text>
-                  </TouchableOpacity>
-                )}
+              <View
+                style={[
+                  styles.actions,
+                  buttons && buttons.length > 2 ? styles.actionsVertical : null,
+                ]}
+              >
+                {buttons && buttons.length > 0 ? (
+                  buttons.map((btn, idx) => {
+                    const isCancel = btn.style === "cancel";
+                    const isDestructive = btn.style === "destructive";
+                    const btnBg = isCancel
+                      ? colors.backgroundSelected
+                      : isDestructive
+                        ? "#D93025"
+                        : cfg.btnColor;
 
-                <TouchableOpacity
-                  style={[
-                    styles.primaryBtn,
-                    { backgroundColor: cfg.btnColor },
-                  ]}
-                  onPress={onPrimaryPress}
-                  activeOpacity={0.8}
-                >
-                  <Text style={styles.primaryText}>{primaryLabel}</Text>
-                </TouchableOpacity>
+                    return (
+                      <TouchableOpacity
+                        key={`${btn.text}-${idx}`}
+                        style={[
+                          buttons.length > 2
+                            ? styles.verticalBtn
+                            : isCancel
+                              ? styles.secondaryBtn
+                              : styles.primaryBtn,
+                          { backgroundColor: btnBg },
+                        ]}
+                        onPress={() => {
+                          btn.onPress?.();
+                          if (!btn.onPress) {
+                            handleDismiss();
+                          }
+                        }}
+                        activeOpacity={0.8}
+                      >
+                        <Text
+                          style={[
+                            isCancel ? styles.secondaryText : styles.primaryText,
+                            isCancel
+                              ? { color: isDark ? "#FFFFFF" : "#1A237E" }
+                              : null,
+                          ]}
+                        >
+                          {btn.text}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })
+                ) : (
+                  <>
+                    {Boolean(secondaryLabel && onSecondaryPress) && (
+                      <TouchableOpacity
+                        style={[
+                          styles.secondaryBtn,
+                          { backgroundColor: colors.backgroundSelected },
+                        ]}
+                        onPress={onSecondaryPress}
+                        activeOpacity={0.75}
+                      >
+                        <Text
+                          style={[
+                            styles.secondaryText,
+                            { color: isDark ? "#FFFFFF" : "#1A237E" },
+                          ]}
+                        >
+                          {secondaryLabel}
+                        </Text>
+                      </TouchableOpacity>
+                    )}
+
+                    <TouchableOpacity
+                      style={[
+                        styles.primaryBtn,
+                        { backgroundColor: cfg.btnColor },
+                      ]}
+                      onPress={onPrimaryPress}
+                      activeOpacity={0.8}
+                    >
+                      <Text style={styles.primaryText}>{primaryLabel}</Text>
+                    </TouchableOpacity>
+                  </>
+                )}
               </View>
             </View>
           </TouchableWithoutFeedback>
@@ -214,12 +273,14 @@ const styles = StyleSheet.create({
     marginBottom: 16,
   },
   title: {
+    fontFamily: "PlusJakartaSans-Bold",
     fontSize: 20,
     fontWeight: "700",
     marginBottom: 8,
     textAlign: "center",
   },
   message: {
+    fontFamily: "PlusJakartaSans-Regular",
     fontSize: 14,
     lineHeight: 20,
     textAlign: "center",
@@ -230,6 +291,18 @@ const styles = StyleSheet.create({
     gap: 12,
     width: "100%",
   },
+  actionsVertical: {
+    flexDirection: "column",
+    gap: 10,
+  },
+  verticalBtn: {
+    width: "100%",
+    paddingVertical: 14,
+    paddingHorizontal: 12,
+    borderRadius: 14,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   secondaryBtn: {
     flex: 1,
     paddingVertical: 14,
@@ -239,6 +312,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   secondaryText: {
+    fontFamily: "PlusJakartaSans-Medium",
     fontSize: 14,
     fontWeight: "600",
     textAlign: "center",
@@ -252,6 +326,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   primaryText: {
+    fontFamily: "PlusJakartaSans-Bold",
     color: "#FFFFFF",
     fontSize: 14,
     fontWeight: "700",

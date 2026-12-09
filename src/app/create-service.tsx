@@ -1,10 +1,10 @@
 import { Ionicons } from "@/components/ui/VectorIcons";
+import { AppAlert } from "@/context/AlertContext";
 import { useLocalSearchParams, useRouter } from "@/navigation/routerCompat";
 import { ImagePicker } from "@/utils/mediaPicker";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   Image,
   KeyboardAvoidingView,
   Platform,
@@ -326,7 +326,7 @@ export default function CreateServiceModal() {
 
   const handlePickFromGallery = async () => {
     if (fotos.length >= 3) {
-      Alert.alert(
+      AppAlert.alert(
         "Límite de fotografías",
         "Solo puedes adjuntar hasta 3 fotografías representativas del trabajo terminado.",
       );
@@ -337,7 +337,7 @@ export default function CreateServiceModal() {
       const permission =
         await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (!permission.granted) {
-        Alert.alert(
+        AppAlert.alert(
           "Permisos requeridos",
           "Se requiere acceso a la galería para seleccionar fotos del trabajo.",
         );
@@ -362,13 +362,13 @@ export default function CreateServiceModal() {
       }
     } catch (err) {
       console.error("Error al seleccionar imagen:", err);
-      Alert.alert("Error", "No se pudo cargar la imagen de la galería.");
+      AppAlert.alert("Error", "No se pudo cargar la imagen de la galería.");
     }
   };
 
   const handleTakePhoto = async () => {
     if (fotos.length >= 3) {
-      Alert.alert(
+      AppAlert.alert(
         "Límite de fotografías",
         "Solo puedes adjuntar hasta 3 fotografías representativas del trabajo terminado.",
       );
@@ -378,7 +378,7 @@ export default function CreateServiceModal() {
     try {
       const permission = await ImagePicker.requestCameraPermissionsAsync();
       if (!permission.granted) {
-        Alert.alert(
+        AppAlert.alert(
           "Permisos requeridos",
           "Se requiere acceso a la cámara para tomar fotos de tus trabajos.",
         );
@@ -400,7 +400,7 @@ export default function CreateServiceModal() {
       }
     } catch (err) {
       console.error("Error al tomar foto:", err);
-      Alert.alert("Error", "No se pudo abrir la cámara.");
+      AppAlert.alert("Error", "No se pudo abrir la cámara.");
     }
   };
 
@@ -562,7 +562,7 @@ export default function CreateServiceModal() {
       if (Platform.OS === "web") {
         window.alert(err.message || "No se pudo eliminar el servicio.");
       } else {
-        Alert.alert("Error", err.message || "No se pudo eliminar el servicio.");
+        AppAlert.alert("Error", err.message || "No se pudo eliminar el servicio.");
       }
     } finally {
       setIsDeleting(false);
@@ -571,7 +571,7 @@ export default function CreateServiceModal() {
 
   const handleSave = async () => {
     if (!title.trim()) {
-      Alert.alert(
+      AppAlert.alert(
         "Campo Obligatorio",
         "Por favor ingresa el título del servicio.",
       );
@@ -582,7 +582,7 @@ export default function CreateServiceModal() {
       contieneLenguajeInapropiado(title) ||
       contieneLenguajeInapropiado(description)
     ) {
-      Alert.alert(
+      AppAlert.alert(
         "Contenido no permitido",
         "El título o la descripción contiene términos no permitidos o lenguaje inapropiado. Por favor corrígelo para continuar.",
         [{ text: "Entendido", style: "default" }],
@@ -592,7 +592,7 @@ export default function CreateServiceModal() {
 
     const numericPrice = parseFloat(price.replace(/[^0-9.]/g, ""));
     if (isNaN(numericPrice) || numericPrice <= 0) {
-      Alert.alert(
+      AppAlert.alert(
         "Precio Inválido",
         "Ingresa un costo estimado válido para el servicio.",
       );
@@ -600,7 +600,7 @@ export default function CreateServiceModal() {
     }
 
     if (!duration.trim()) {
-      Alert.alert(
+      AppAlert.alert(
         "Campo Obligatorio",
         "Indica el tiempo o duración estimada del trabajo.",
       );
@@ -608,7 +608,7 @@ export default function CreateServiceModal() {
     }
 
     if (approvedOficios.length > 0 && !approvedIds.has(selectedOficioId)) {
-      Alert.alert(
+      AppAlert.alert(
         "Oficio No Habilitado",
         "Solo puedes crear o editar servicios en oficios que tengas aprobados en tu perfil profesional.",
       );
@@ -633,7 +633,7 @@ export default function CreateServiceModal() {
 
       handleClose();
     } catch (err: any) {
-      Alert.alert(
+      AppAlert.alert(
         "No se pudo guardar",
         err.message ||
           `Verifica las condiciones o el límite máximo de ${MAX_ACTIVE_SERVICES} servicios activos.`,
@@ -1062,7 +1062,7 @@ export default function CreateServiceModal() {
                         ]}
                         onPress={() => {
                           if (!isApproved) {
-                            Alert.alert(
+                            AppAlert.alert(
                               "Oficio No Aprobado",
                               "Solo puedes publicar servicios en oficios que ya tienes aprobados en tu perfil.",
                             );

@@ -1,6 +1,7 @@
 import { SkeletonPaymentDetail } from "@/components/skeletons/ScreenSkeletons";
 import { SkeletonInline } from "@/components/ui/Skeleton";
 import { useAccessibility } from "@/context/AccessibilityContext";
+import { AppAlert } from "@/context/AlertContext";
 import { useAuth } from "@/context/AuthContext";
 import { useTheme } from "@/hooks/use-theme";
 import { usePaymentDetails } from "@/hooks/usePaymentDetails";
@@ -23,7 +24,6 @@ import {
 import { useEffect, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   DeviceEventEmitter,
   Linking,
   RefreshControl,
@@ -330,19 +330,25 @@ export default function PagoSolicitudScreen() {
       DeviceEventEmitter.emit("escrow:changed", { solicitudId });
 
       if (resultado.liberado || resultado.estado_pago === "LIBERADO") {
-        Alert.alert(
+        AppAlert.alert(
           "Pago liberado",
           "Ambas partes confirmaron la finalización. El pago ya fue liberado.",
+          undefined,
+          { variant: "success", icon: "checkmark-circle-outline" },
         );
       } else if (resultado.puede_liberar) {
-        Alert.alert(
+        AppAlert.alert(
           "Confirmación registrada",
           "Ambas partes confirmaron. El pago se está liberando.",
+          undefined,
+          { variant: "info" },
         );
       } else {
-        Alert.alert(
+        AppAlert.alert(
           "Confirmación registrada",
           `Falta que ${esCliente ? "el profesional" : "el cliente"} confirme la finalización.`,
+          undefined,
+          { variant: "info" },
         );
       }
     } catch (e) {

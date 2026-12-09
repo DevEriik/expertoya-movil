@@ -1,9 +1,11 @@
 import {
+
   SkeletonReviewRows,
   SkeletonServiceList,
 } from "@/components/skeletons/ScreenSkeletons";
 import { SkeletonBlock, SkeletonPulse } from "@/components/ui/Skeleton";
 import { useAccessibility } from "@/context/AccessibilityContext";
+import { AppAlert } from "@/context/AlertContext";
 import { useAuth } from "@/context/AuthContext";
 import { useTheme } from "@/hooks/use-theme";
 import { ServicioPublicadoItem } from "@/types/service";
@@ -13,10 +15,9 @@ import {
   getPublicServicesByProfessionalId,
 } from "@/utils/servicesStorage";
 import { Ionicons } from '@/components/ui/VectorIcons';
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   Image,
   InteractionManager,
   Modal,
@@ -104,6 +105,7 @@ interface ProfilePreviewModalProps {
   aniosExperiencia?: string;
   horarios?: HorarioAtencionItem[];
   profesionalId?: string;
+  focusResenaId?: string;
 }
 
 export default function ProfilePreviewModal({
@@ -126,6 +128,7 @@ export default function ProfilePreviewModal({
   aniosExperiencia,
   horarios,
   profesionalId = "",
+  focusResenaId,
 }: ProfilePreviewModalProps) {
   const insets = useSafeAreaInsets();
   const colors = useTheme();
@@ -176,6 +179,35 @@ export default function ProfilePreviewModal({
   const [replyingReviewId, setReplyingReviewId] = useState<string | null>(null);
   const [replyText, setReplyText] = useState<string>("");
   const [sendingReply, setSendingReply] = useState<boolean>(false);
+  const scrollViewRef = useRef<ScrollView>(null);
+  const [reviewsSectionY, setReviewsSectionY] = useState<number>(0);
+  const handledFocusResenaRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!visible) {
+      handledFocusResenaRef.current = null;
+      return;
+    }
+    if (!focusResenaId || reviews.length === 0) return;
+    if (handledFocusResenaRef.current === focusResenaId) return;
+
+    const targetRev = reviews.find((r) => r.id === focusResenaId);
+    if (!targetRev) return;
+
+    handledFocusResenaRef.current = focusResenaId;
+    if (isCurrentPro && !targetRev.respuestaProfesional) {
+      setReplyingReviewId(targetRev.id);
+      setReplyText("");
+    }
+    if (reviewsSectionY > 0) {
+      setTimeout(() => {
+        scrollViewRef.current?.scrollTo({
+          y: Math.max(reviewsSectionY - 16, 0),
+          animated: true,
+        });
+      }, 250);
+    }
+  }, [visible, focusResenaId, reviews, isCurrentPro, reviewsSectionY]);
 
   const [fetchedBio, setFetchedBio] = useState<string | undefined>(undefined);
   const [fetchedExp, setFetchedExp] = useState<string | undefined>(undefined);
@@ -333,7 +365,7 @@ export default function ProfilePreviewModal({
 
   const handleSendReply = async (reviewId: string) => {
     if (!replyText.trim()) {
-      Alert.alert("Atención", "Por favor ingresa una respuesta.");
+      AppAlert.alert("Atención", "Por favor ingresa una respuesta.");
       return;
     }
 
@@ -351,7 +383,7 @@ export default function ProfilePreviewModal({
         );
       }
 
-      Alert.alert(
+      AppAlert.alert(
         "Respuesta registrada",
         "Tu respuesta ha sido publicada de manera definitiva e inmutable."
       );
@@ -370,7 +402,7 @@ export default function ProfilePreviewModal({
       setReplyText("");
     } catch (error: any) {
       console.error("Error al responder reseña:", error);
-      Alert.alert("Error", error.message || "No se pudo registrar la respuesta.");
+      AppAlert.alert("Error", error.message || "No se pudo registrar la respuesta.");
     } finally {
       setSendingReply(false);
     }
@@ -454,7 +486,7 @@ export default function ProfilePreviewModal({
           { backgroundColor: isDark ? "#121826" : "#FDFCF4" },
         ]}
       >
-        <ScrollView
+        <ScrollView ref={scrollViewRef}
           style={styles.scroll}
           contentContainerStyle={{ paddingBottom: 120 }}
           showsVerticalScrollIndicator={false}
@@ -1040,6 +1072,7 @@ export default function ProfilePreviewModal({
           </View>
 
           <View
+            onLayout={(e) => setReviewsSectionY(e.nativeEvent.layout.y)}
             style={[
               styles.sectionCard,
               {
@@ -1456,7 +1489,7 @@ export default function ProfilePreviewModal({
               onClose={() => setSelectedDetailService(null)}
               onBookService={(srv) => {
                 setSelectedDetailService(null);
-                Alert.alert(
+                AppAlert.alert(
                   "Solicitud de Servicio",
                   `Has solicitado el servicio "${srv.titulo_servicio}". El profesional recibirá la notificación con tus datos para coordinar el trabajo.`,
                 );

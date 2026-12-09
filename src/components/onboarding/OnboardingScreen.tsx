@@ -1,9 +1,9 @@
 import { Ionicons } from '@/components/ui/VectorIcons';
+import { AppAlert } from "@/context/AlertContext";
 import { useRouter } from '@/navigation/routerCompat';
 import React, { useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   ScrollView,
   StyleSheet,
   Text,
@@ -57,14 +57,14 @@ export const OnboardingScreen: React.FC = () => {
   const handleUseCurrentGPS = async () => {
     const current = await getCurrentLocation();
     if (!current) {
-      Alert.alert(
+      AppAlert.alert(
         "Ubicación no disponible",
         "No pudimos obtener tu ubicación GPS. Podés escribir tu domicilio y presionar Ubicar dirección.",
       );
       return;
     }
     if (!isInCoverageZone(current)) {
-      Alert.alert(
+      AppAlert.alert(
         "Fuera de zona",
         "Tu ubicación actual parece estar fuera de Neuquén, Plottier o Cipolletti.",
       );
@@ -84,7 +84,7 @@ export const OnboardingScreen: React.FC = () => {
   const handleGeocodeDomicilio = async () => {
     const raw = state.location.domicilio.trim();
     if (raw.length < 5) {
-      Alert.alert(
+      AppAlert.alert(
         "Domicilio incompleto",
         "Ingresá calle, número y ciudad (ej: Av. Argentina 450, Neuquén).",
       );
@@ -113,7 +113,7 @@ export const OnboardingScreen: React.FC = () => {
         setLocation({ latitud: fallback.lat, longitud: fallback.lng });
         return;
       }
-      Alert.alert(
+      AppAlert.alert(
         "No pudimos ubicar la dirección",
         "Incluí la ciudad (Neuquén, Plottier o Cipolletti) o usá tu GPS actual.",
       );
@@ -122,7 +122,7 @@ export const OnboardingScreen: React.FC = () => {
       if (fallback) {
         setLocation({ latitud: fallback.lat, longitud: fallback.lng });
       } else {
-        Alert.alert(
+        AppAlert.alert(
           "Error al ubicar",
           "No pudimos validar las coordenadas. Probá con Usar GPS actual.",
         );
@@ -211,7 +211,7 @@ export const OnboardingScreen: React.FC = () => {
           );
         }
 
-        Alert.alert(
+        AppAlert.alert(
           "¡Registro Completado con Éxito!",
           "Tus documentos de identidad, oficios y situación fiscal han sido enviados al equipo de validación de ExpertoYa. En menos de 24 horas tu cuenta estará activa para recibir clientes.",
           [
@@ -223,7 +223,7 @@ export const OnboardingScreen: React.FC = () => {
         );
       } catch (error: any) {
         console.error("Error al enviar onboarding:", error);
-        Alert.alert(
+        AppAlert.alert(
           "Error",
           error.message || "Ocurrió un problema enviando tus documentos.",
         );

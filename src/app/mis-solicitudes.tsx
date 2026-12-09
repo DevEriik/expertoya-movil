@@ -7,8 +7,8 @@ import { apiClient } from "@/utils/api";
 import { peekCachedJson } from "@/utils/apiCache";
 import type { DisputaData } from "@/utils/disputasApi";
 import { Ionicons } from '@/components/ui/VectorIcons';
-import { useRouter } from '@/navigation/routerCompat';
-import React, { useCallback, useEffect, useState } from "react";
+import { useLocalSearchParams, useRouter } from '@/navigation/routerCompat';
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   FlatList,
   Platform,
@@ -303,6 +303,12 @@ export default function MisSolicitudesScreen() {
   const colors = useTheme();
   const { isDarkMode: isDark, highContrast } = useAccessibility();
   const router = useRouter();
+  const { solicitudId: paramSolicitudId, openRate } = useLocalSearchParams<{
+    solicitudId?: string;
+    openRate?: string;
+  }>();
+  const flatListRef = useRef<FlatList<SolicitudEnviada>>(null);
+  const handledParamRef = useRef<string | null>(null);
   const insets = useSafeAreaInsets();
   const cachedSolicitudes = peekCachedJson<
     SolicitudEnviada[] | { data?: SolicitudEnviada[] }
@@ -343,6 +349,34 @@ export default function MisSolicitudesScreen() {
     setSelectedSolicitud(solicitud);
     setShowReviewModal(true);
   }, []);
+
+  useEffect(() => {
+    if (!paramSolicitudId || solicitudes.length === 0) return;
+    if (handledParamRef.current === paramSolicitudId) return;
+
+    const index = solicitudes.findIndex(
+      (s) => s._id === paramSolicitudId || s.id === paramSolicitudId,
+    );
+    if (index < 0) return;
+
+    handledParamRef.current = paramSolicitudId;
+    const target = solicitudes[index];
+
+    setTimeout(() => {
+      try {
+        flatListRef.current?.scrollToIndex({ index, animated: true, viewPosition: 0.2 });
+      } catch {}
+    }, 250);
+
+    if (
+      openRate === "1" &&
+      target.estado === "FINALIZADO" &&
+      !target.resena &&
+      target.pagoLiberado !== false
+    ) {
+      handleCalificar(target);
+    }
+  }, [paramSolicitudId, openRate, solicitudes, handleCalificar]);
 
   const handleGestionarPago = useCallback(
     (solicitud: SolicitudEnviada) => {
@@ -434,6 +468,7 @@ export default function MisSolicitudesScreen() {
         </View>
       ) : (
         <FlatList
+          ref={flatListRef}
           data={solicitudes}
           renderItem={renderItem}
           keyExtractor={keyExtractor}
@@ -443,6 +478,7 @@ export default function MisSolicitudesScreen() {
           windowSize={7}
           updateCellsBatchingPeriod={50}
           removeClippedSubviews={Platform.OS === "android"}
+          onScrollToIndexFailed={() => {}}
         />
       )}
 

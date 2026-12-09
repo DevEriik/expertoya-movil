@@ -1,4 +1,5 @@
 import { useAccessibility } from "@/context/AccessibilityContext";
+import { AppAlert } from "@/context/AlertContext";
 import { useTheme } from "@/hooks/use-theme";
 import { apiClient } from "@/utils/api";
 import { createFormDataFile } from "@/utils/fileUpload";
@@ -7,7 +8,6 @@ import { ImagePicker } from "@/utils/mediaPicker";
 import React, { useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   Image,
   KeyboardAvoidingView,
   Modal,
@@ -53,7 +53,7 @@ export default function CreateReviewModal({
 
   const handlePickImage = async () => {
     if (fotos.length >= 2) {
-      Alert.alert(
+      AppAlert.alert(
         "Límite alcanzado",
         "Solo puedes adjuntar hasta 2 fotos como evidencia del trabajo."
       );
@@ -64,7 +64,7 @@ export default function CreateReviewModal({
       const permissionResult =
         await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (!permissionResult.granted) {
-        Alert.alert(
+        AppAlert.alert(
           "Permiso denegado",
           "Se requiere acceso a la galería para adjuntar fotos a la reseña."
         );
@@ -84,7 +84,7 @@ export default function CreateReviewModal({
       }
     } catch (error) {
       console.error("Error al seleccionar imagen:", error);
-      Alert.alert("Error", "No se pudo cargar la imagen seleccionada.");
+      AppAlert.alert("Error", "No se pudo cargar la imagen seleccionada.");
     }
   };
 
@@ -94,7 +94,7 @@ export default function CreateReviewModal({
 
   const handleSubmit = async () => {
     if (calificacion < 1 || calificacion > 5) {
-      Alert.alert("Atención", "Por favor selecciona una calificación de 1 a 5 estrellas.");
+      AppAlert.alert("Atención", "Por favor selecciona una calificación de 1 a 5 estrellas.");
       return;
     }
 
@@ -165,14 +165,14 @@ export default function CreateReviewModal({
         throw new Error(data.detalle || data.error || "No se pudo registrar la reseña");
       }
 
-      Alert.alert(
+      AppAlert.alert(
         "¡Reseña Publicada!",
         "Tu calificación ha sido registrada de manera exitosa y definitiva.",
         [{ text: "Aceptar", onPress: onSuccess }]
       );
     } catch (error: any) {
       console.error("Error al enviar reseña:", error);
-      Alert.alert("Error", error.message || "Ocurrió un error al enviar tu reseña.");
+      AppAlert.alert("Error", error.message || "Ocurrió un error al enviar tu reseña.");
     } finally {
       setEnviando(false);
     }

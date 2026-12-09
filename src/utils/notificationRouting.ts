@@ -8,7 +8,8 @@ const PATRONES_VALIDOS = [
   /^\/call\/[A-Za-z0-9_-]+(\?.*)?$/,
   /^\/pagos\/[A-Za-z0-9_-]+$/,
   /^\/solicitudes$/,
-  /^\/mis-solicitudes$/,
+  /^\/mis-solicitudes(\?.*)?$/,
+  /^\/edit-profile(\?.*)?$/,
   /^\/notificaciones$/,
 ];
 
@@ -40,6 +41,16 @@ export function resolverRutaNotificacion(
       fromPush: "1",
     });
     return `/call/${solicitudId}?${params.toString()}`;
+  }
+
+  if (tipo === "RATE_SERVICE_REMINDER" && solicitudId) {
+    return `/mis-solicitudes?solicitudId=${encodeURIComponent(solicitudId)}&openRate=1`;
+  }
+
+  if (tipo === "NEW_REVIEW" || tipo === "NUEVA_RESENA") {
+    const resenaId =
+      typeof record.resenaId === "string" ? record.resenaId.trim() : "";
+    return `/edit-profile?openReviews=1${resenaId ? `&resenaId=${encodeURIComponent(resenaId)}` : ""}`;
   }
 
   const ruta = record.ruta;
