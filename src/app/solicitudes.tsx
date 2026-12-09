@@ -1,4 +1,5 @@
 import { useAccessibility } from "@/context/AccessibilityContext";
+import { AppAlert } from "@/context/AlertContext";
 import { SkeletonSolicitudList } from "@/components/skeletons/ScreenSkeletons";
 import { useTheme } from "@/hooks/use-theme";
 import { apiClient } from "@/utils/api";
@@ -7,7 +8,6 @@ import { Ionicons } from '@/components/ui/VectorIcons';
 import { useRouter } from "@/navigation/routerCompat";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  Alert,
   FlatList,
   Platform,
   RefreshControl,
@@ -253,21 +253,21 @@ export default function SolicitudesProfesionalScreen() {
         });
 
         if (response.ok) {
-          Alert.alert(
+          AppAlert.alert(
             "Éxito",
             `La solicitud fue ${accion === "ACEPTADO" ? "aceptada" : "rechazada"} correctamente.`,
           );
           fetchSolicitudesRecibidas();
         } else {
           const err = await response.json();
-          Alert.alert(
+          AppAlert.alert(
             "Error",
             err.error || "No se pudo actualizar la solicitud.",
           );
         }
       } catch (error) {
         console.error("Error al responder solicitud:", error);
-        Alert.alert("Error de Red", "No se pudo conectar con el servidor.");
+        AppAlert.alert("Error de Red", "No se pudo conectar con el servidor.");
       }
     },
     [fetchSolicitudesRecibidas],

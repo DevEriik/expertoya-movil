@@ -1,7 +1,8 @@
 
+import { AppAlert } from "@/context/AlertContext";
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { io, Socket } from 'socket.io-client';
-import { Alert, Platform } from 'react-native';
+import { Platform } from 'react-native';
 import { apiClient, API_URL } from '@/utils/api';
 import { createFormDataFile } from '@/utils/fileUpload';
 import { MensajeChatModel, VideoCallInvitation } from '@/types/chat';
@@ -381,7 +382,7 @@ export const useChatSocket = ({ solicitudId, userId, token }: UseChatSocketParam
       setLlamadaSaliente(false);
       setLlamadaEntrante(null);
       setSalaUrlActiva(null);
-      Alert.alert('Llamada Rechazada', data?.reason || 'El usuario no pudo responder.');
+      AppAlert.alert('Llamada Rechazada', data?.reason || 'El usuario no pudo responder.');
     });
 
     socket.on('call:ended', (data?: { solicitud_id?: string }) => {
@@ -393,7 +394,7 @@ export const useChatSocket = ({ solicitudId, userId, token }: UseChatSocketParam
 
     socket.on('call:error', (data: { mensaje?: string }) => {
       setLlamadaSaliente(false);
-      Alert.alert('Videollamada', data.mensaje || 'Error al iniciar videollamada.');
+      AppAlert.alert('Videollamada', data.mensaje || 'Error al iniciar videollamada.');
     });
 
     socket.on('error_chat', (err: { mensaje: string }) => {
@@ -443,7 +444,7 @@ export const useChatSocket = ({ solicitudId, userId, token }: UseChatSocketParam
 
   const enviarMensaje = (texto: string) => {
     if (bloqueado) {
-      Alert.alert('Chat Cerrado', 'No se pueden enviar mensajes en este estado.');
+      AppAlert.alert('Chat Cerrado', 'No se pueden enviar mensajes en este estado.');
       return;
     }
 
@@ -474,7 +475,7 @@ export const useChatSocket = ({ solicitudId, userId, token }: UseChatSocketParam
       },
       (ack: any) => {
         if (ack?.error) {
-          Alert.alert('Error', ack.error);
+          AppAlert.alert('Error', ack.error);
           setMensajes((prev) => prev.filter((m) => m.id !== tempId));
         } else if (ack?.status === 'ENVIADO') {
           setMensajes((prev) =>
@@ -489,7 +490,7 @@ export const useChatSocket = ({ solicitudId, userId, token }: UseChatSocketParam
 
   const seleccionarYSubirFoto = async () => {
     if (bloqueado) {
-      Alert.alert('Chat Cerrado', 'No se pueden adjuntar imágenes.');
+      AppAlert.alert('Chat Cerrado', 'No se pueden adjuntar imágenes.');
       return;
     }
 
@@ -497,7 +498,7 @@ export const useChatSocket = ({ solicitudId, userId, token }: UseChatSocketParam
       const ImagePicker = loadImagePicker();
       const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (!permission.granted) {
-        Alert.alert('Permiso requerido', 'Se requiere acceso al carrete de fotos.');
+        AppAlert.alert('Permiso requerido', 'Se requiere acceso al carrete de fotos.');
         return;
       }
 
@@ -577,7 +578,7 @@ export const useChatSocket = ({ solicitudId, userId, token }: UseChatSocketParam
           },
           (ack: any) => {
             if (ack?.error) {
-              Alert.alert('Error', ack.error);
+              AppAlert.alert('Error', ack.error);
               setMensajes((prev) => prev.filter((m) => m.id !== tempId));
             } else if (ack?.status === 'ENVIADO' || ack?.status === 'ok') {
               const realMsg = ack.mensaje || ack;
@@ -592,7 +593,7 @@ export const useChatSocket = ({ solicitudId, userId, token }: UseChatSocketParam
       }
     } catch (err: any) {
       console.error('Error al subir adjunto:', err.message);
-      Alert.alert('Error', err.message || 'No se pudo subir la fotografía.');
+      AppAlert.alert('Error', err.message || 'No se pudo subir la fotografía.');
     } finally {
       setSubiendoFoto(false);
     }
@@ -722,7 +723,7 @@ export const useChatSocket = ({ solicitudId, userId, token }: UseChatSocketParam
           },
           (ack: any) => {
             if (ack?.error) {
-              Alert.alert('Error', ack.error);
+              AppAlert.alert('Error', ack.error);
               setMensajes((prev) => prev.filter((m) => m.id !== tempId));
             } else if (ack?.status === 'ENVIADO' || ack?.status === 'ok') {
               const realMsg = ack.mensaje || ack;
@@ -737,7 +738,7 @@ export const useChatSocket = ({ solicitudId, userId, token }: UseChatSocketParam
       }
     } catch (err: any) {
       console.error('Error al subir nota de audio:', err?.message);
-      Alert.alert('Error', err?.message || 'No se pudo enviar la nota de audio.');
+      AppAlert.alert('Error', err?.message || 'No se pudo enviar la nota de audio.');
     } finally {
       setSubiendoFoto(false);
     }
@@ -745,7 +746,7 @@ export const useChatSocket = ({ solicitudId, userId, token }: UseChatSocketParam
 
   const iniciarVideollamada = useCallback(() => {
     if (bloqueado) {
-      Alert.alert(
+      AppAlert.alert(
         'Chat Cerrado',
         'No es posible iniciar videollamada porque la conversación está cerrada.'
       );
@@ -759,7 +760,7 @@ export const useChatSocket = ({ solicitudId, userId, token }: UseChatSocketParam
       (res: any) => {
         if (res?.error) {
           setLlamadaSaliente(false);
-          Alert.alert('Videollamada', res.error);
+          AppAlert.alert('Videollamada', res.error);
         }
       }
     );

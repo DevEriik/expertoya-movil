@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { AppAlert } from "@/context/AlertContext";
 import {
   Modal,
   View,
@@ -7,7 +8,6 @@ import {
   TouchableOpacity,
   StyleSheet,
   ScrollView,
-  Alert,
   ActivityIndicator,
 } from "react-native";
 import { Calendar } from "react-native-calendars";
@@ -34,7 +34,7 @@ export default function SolicitudModal({
 
   const handleEnviar = async () => {
     if (!fecha || !franja || !descripcion.trim()) {
-      Alert.alert(
+      AppAlert.alert(
         "Datos incompletos",
         "Por favor selecciona fecha, horario y añade una descripción.",
       );
@@ -48,13 +48,13 @@ export default function SolicitudModal({
         franja_horaria: franja,
         descripcion,
       });
-      Alert.alert("¡Éxito!", "La solicitud ha sido enviada al profesional.");
+      AppAlert.alert("¡Éxito!", "La solicitud ha sido enviada al profesional.");
       setFecha("");
       setFranja("");
       setDescripcion("");
       onClose();
     } catch (error) {
-      Alert.alert(
+      AppAlert.alert(
         "Error",
         "No se pudo enviar la solicitud. Inténtalo de nuevo.",
       );

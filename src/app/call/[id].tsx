@@ -7,9 +7,9 @@ import {
   ActivityIndicator,
   StatusBar,
   Image,
-  Alert,
   Platform,
 } from 'react-native';
+import { AppAlert } from '@/context/AlertContext';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from '@/navigation/routerCompat';
 import { Ionicons } from '@/components/ui/VectorIcons';
@@ -175,7 +175,7 @@ export default function CallScreen() {
         callEndEmittedRef.current = true;
         void handleHangUp();
         if (data.finalizado_por !== usuario?.id) {
-          Alert.alert(
+          AppAlert.alert(
             'Llamada Finalizada',
             data.motivo || 'La otra persona finalizó la videollamada.',
             [{ text: 'OK', onPress: () => router.back() }]

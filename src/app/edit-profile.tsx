@@ -1,9 +1,9 @@
-import { useFocusEffect, useRouter } from "@/navigation/routerCompat";
-import React, { useCallback, useMemo, useRef, useState } from "react";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "@/navigation/routerCompat";
+import { AppAlert } from "@/context/AlertContext";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   ActivityIndicator,
-  Alert,
   Image,
   KeyboardAvoidingView,
   Platform,
@@ -356,6 +356,19 @@ export default function EditProfileScreen() {
   const [disponible, setDisponible] = useState(true);
   const [showPreview, setShowPreview] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
+  const { openReviews, resenaId: focusResenaId } = useLocalSearchParams<{
+    openReviews?: string;
+    resenaId?: string;
+  }>();
+  const handledOpenReviewsRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (openReviews !== "1" || isLoading) return;
+    const key = `${openReviews}:${focusResenaId || ""}`;
+    if (handledOpenReviewsRef.current === key) return;
+    handledOpenReviewsRef.current = key;
+    setShowPreview(true);
+  }, [openReviews, focusResenaId, isLoading]);
   const hasLoadedRef = useRef(false);
   const [isGeneratingBio, setIsGeneratingBio] = useState(false);
   const [bioGeneratedSuccess, setBioGeneratedSuccess] = useState(false);
@@ -411,7 +424,7 @@ export default function EditProfileScreen() {
       .filter((n): n is string => Boolean(n));
 
     if (selectedNames.length === 0) {
-      Alert.alert(
+      AppAlert.alert(
         "Oficios requeridos",
         "Seleccioná al menos un oficio en tu perfil para que la IA redacte tu biografía profesional.",
       );
@@ -483,12 +496,12 @@ export default function EditProfileScreen() {
       clearTimeout(timeoutId);
       clearInterval(elapsedTimer);
       if (err?.name === "AbortError") {
-        Alert.alert(
+        AppAlert.alert(
           "Tiempo de espera agotado",
           "La IA tardó demasiado en responder. Intentá nuevamente.",
         );
       } else {
-        Alert.alert(
+        AppAlert.alert(
           "Error en Asistente IA",
           err?.message || "No se pudo contactar al servicio de IA.",
         );
@@ -515,7 +528,7 @@ export default function EditProfileScreen() {
           fileName.toLowerCase().endsWith(".pdf");
 
         if (!isPdf) {
-          Alert.alert(
+          AppAlert.alert(
             "Formato inválido",
             "Únicamente se permite adjuntar documentación en formato PDF.",
           );
@@ -529,7 +542,7 @@ export default function EditProfileScreen() {
           size: asset.size,
         });
 
-        Alert.alert(
+        AppAlert.alert(
           "Documentación Adjunta",
           "Se ha adjuntado tu matrícula correctamente. Estaremos haciéndote llegar las novedades.",
           [{ text: "Entendido" }],
@@ -537,7 +550,7 @@ export default function EditProfileScreen() {
       }
     } catch (err) {
       console.error("Error al seleccionar documento PDF:", err);
-      Alert.alert(
+      AppAlert.alert(
         "Error al seleccionar",
         "No se pudo cargar el archivo PDF. Por favor intenta nuevamente.",
       );
@@ -560,7 +573,7 @@ export default function EditProfileScreen() {
       setSelectedOficios((prev) => [...prev, oficioId]);
 
       if (!attachedDoc && !existingMatriculaUrl) {
-        Alert.alert(
+        AppAlert.alert(
           "Documentación Requerida",
           "Debe adjuntar la documentación correspondiente para que un administrador verifique y apruebe esta matrícula.",
           [
@@ -776,7 +789,7 @@ export default function EditProfileScreen() {
 
   const handleSave = async () => {
     if (!nombre.trim() || !apellido.trim()) {
-      Alert.alert(
+      AppAlert.alert(
         "Campos obligatorios",
         "Por favor ingresa tu nombre y apellido.",
       );
@@ -784,7 +797,7 @@ export default function EditProfileScreen() {
     }
 
     if (showProFields && selectedOficios.length === 0) {
-      Alert.alert(
+      AppAlert.alert(
         "Oficio requerido",
         "Por favor selecciona al menos una especialidad u oficio.",
       );
@@ -796,7 +809,7 @@ export default function EditProfileScreen() {
         (d) => d.activo && d.hora_inicio >= d.hora_fin,
       );
       if (hayHorarioInvalido) {
-        Alert.alert(
+        AppAlert.alert(
           "Horario inválido",
           "Por favor verifica que la hora de finalización sea posterior a la de inicio en todos los días activos.",
         );
@@ -805,7 +818,7 @@ export default function EditProfileScreen() {
 
       // Validar si hay oficios nuevos que exijan matrícula y bloquear si falta documentación
       if (isSaveBlocked) {
-        Alert.alert(
+        AppAlert.alert(
           "Documentación Requerida",
           "Debe adjuntar la documentación correspondiente para que un administrador verifique y apruebe esta matrícula.",
           [
@@ -1051,7 +1064,7 @@ export default function EditProfileScreen() {
       }
 
       if (!perfilOk && !disponibilidadOk) {
-        Alert.alert(
+        AppAlert.alert(
           "No se pudieron guardar los cambios",
           `Perfil: ${perfilError}\nDisponibilidad: ${disponibilidadError}\n\nTus datos siguen en el formulario para que reintentes.`,
           [{ text: "Aceptar" }],
@@ -1117,7 +1130,7 @@ export default function EditProfileScreen() {
         error?.name === "TimeoutError" ||
         /network|fetch|tiempo de espera|conectar/i.test(message);
 
-      Alert.alert(
+      AppAlert.alert(
         isNetworkError ? "Error de red" : "No se pudo guardar",
         isNetworkError
           ? "No se pudo conectar con el servidor. Verifica tu conexión a internet. Tus cambios se conservaron para reintentar."
@@ -1137,7 +1150,7 @@ export default function EditProfileScreen() {
         await ImagePicker.requestMediaLibraryPermissionsAsync();
 
       if (!permissionResult.granted) {
-        Alert.alert(
+        AppAlert.alert(
           "Permiso requerido",
           "Necesitamos acceso a tu galería para poder actualizar tu foto de perfil.",
         );
@@ -1163,7 +1176,7 @@ export default function EditProfileScreen() {
       }
     } catch (error) {
       console.error("Error al seleccionar imagen:", error);
-      Alert.alert("Error", "No se pudo seleccionar la imagen.");
+      AppAlert.alert("Error", "No se pudo seleccionar la imagen.");
     }
   };
 
@@ -2194,6 +2207,7 @@ export default function EditProfileScreen() {
             onConfirmSave={handleSave}
             isCliente={!showProFields}
             profesionalId={usuario?.id || ""}
+            focusResenaId={focusResenaId}
             nombre={nombre}
             apellido={apellido}
             email={usuario?.email || ""}

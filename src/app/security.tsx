@@ -1,4 +1,5 @@
 import { AdminNotice } from "@/components/AdminNotice";
+import { AppAlert } from "@/context/AlertContext";
 import { SettingsHeader } from "@/components/SettingsHeader";
 import { Ionicons } from "@/components/ui/VectorIcons";
 import { useAuth } from "@/context/AuthContext";
@@ -10,7 +11,6 @@ import { deleteToken, getToken, saveToken } from "@/utils/secureStore";
 import { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   Animated,
   KeyboardAvoidingView,
   Modal,
@@ -145,7 +145,7 @@ export default function SecurityScreen() {
 
   const handleRequestCode = async () => {
     if (!usuario?.email) {
-      Alert.alert("Error", "No se encontró el correo de tu cuenta.");
+      AppAlert.alert("Error", "No se encontró el correo de tu cuenta.");
       return;
     }
     setPwdLoading(true);
@@ -159,13 +159,13 @@ export default function SecurityScreen() {
       if (res.ok) {
         setPwdStep("confirm");
       } else {
-        Alert.alert(
+        AppAlert.alert(
           "No se pudo enviar el código",
           data?.error || "Intentá nuevamente en unos segundos.",
         );
       }
     } catch {
-      Alert.alert("Error de conexión", "No se pudo conectar con el servidor.");
+      AppAlert.alert("Error de conexión", "No se pudo conectar con el servidor.");
     } finally {
       setPwdLoading(false);
     }
@@ -174,21 +174,21 @@ export default function SecurityScreen() {
   const handleConfirmPasswordChange = async () => {
     const cleanCode = resetCode.replace(/\D/g, "");
     if (cleanCode.length !== 6) {
-      Alert.alert(
+      AppAlert.alert(
         "Código incompleto",
         "Ingresá el código de 6 dígitos que recibiste en tu correo.",
       );
       return;
     }
     if (newPassword.length < 8) {
-      Alert.alert(
+      AppAlert.alert(
         "Contraseña corta",
         "La nueva contraseña debe tener al menos 8 caracteres.",
       );
       return;
     }
     if (newPassword !== confirmPassword) {
-      Alert.alert(
+      AppAlert.alert(
         "No coinciden",
         "Las contraseñas ingresadas no coinciden.",
       );
@@ -209,18 +209,18 @@ export default function SecurityScreen() {
       const data = await res.json();
       if (res.ok) {
         setPwdModalVisible(false);
-        Alert.alert(
+        AppAlert.alert(
           "Contraseña actualizada",
           "Tu clave se actualizó correctamente.",
         );
       } else {
-        Alert.alert(
+        AppAlert.alert(
           "Error",
           data?.error || "El código es inválido o expiró.",
         );
       }
     } catch {
-      Alert.alert("Error de conexión", "No se pudo conectar con el servidor.");
+      AppAlert.alert("Error de conexión", "No se pudo conectar con el servidor.");
     } finally {
       setPwdLoading(false);
     }
@@ -228,7 +228,7 @@ export default function SecurityScreen() {
 
   const handleDeleteAccount = async () => {
     if (deleteConfirmText.trim().toUpperCase() !== "ELIMINAR") {
-      Alert.alert(
+      AppAlert.alert(
         "Confirmación requerida",
         'Escribí exactamente "ELIMINAR" para confirmar.',
       );

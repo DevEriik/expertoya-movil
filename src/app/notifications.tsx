@@ -1,4 +1,5 @@
 import { AdminNotice } from "@/components/AdminNotice";
+import { AppAlert } from "@/context/AlertContext";
 import { SettingsHeader } from "@/components/SettingsHeader";
 import { useAuth } from "@/context/AuthContext";
 import { useTheme } from "@/hooks/use-theme";
@@ -27,7 +28,6 @@ import { useFocusEffect } from '@/navigation/routerCompat';
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   Animated,
   ScrollView,
   StyleSheet,
@@ -192,7 +192,7 @@ export default function NotificationsScreen() {
       }
 
       if (info.state === "denied") {
-        Alert.alert(
+        AppAlert.alert(
           "Notificaciones bloqueadas",
           "Podés habilitarlas desde los ajustes del sistema.",
           [
@@ -208,7 +208,7 @@ export default function NotificationsScreen() {
       }
     } catch (error) {
       console.warn("No se pudo solicitar el permiso de notificaciones:", error);
-      Alert.alert(
+      AppAlert.alert(
         "Error",
         "No se pudo solicitar el permiso de notificaciones.",
       );

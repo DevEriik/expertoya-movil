@@ -1,4 +1,5 @@
 import { useReducer, useMemo } from 'react';
+import { AppAlert } from '@/context/AlertContext';
 import type {
     OnboardingState,
     DocumentSlot,
@@ -50,13 +51,13 @@ export const useOnboarding = () => {
             if (source === 'camera') {
                 const { status } = await ImagePicker.requestCameraPermissionsAsync();
                 if (status !== 'granted') {
-                    alert('Se requiere permiso para acceder a la cámara.');
+                    AppAlert.alert('Permiso requerido', 'Se requiere permiso para acceder a la cámara.');
                     return;
                 }
             } else {
                 const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
                 if (status !== 'granted') {
-                    alert('Se requiere permiso para acceder a la galería de fotos.');
+                    AppAlert.alert('Permiso requerido', 'Se requiere permiso para acceder a la galería de fotos.');
                     return;
                 }
             }

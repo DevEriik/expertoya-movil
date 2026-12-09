@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { AppAlert } from "@/context/AlertContext";
 import {
   Modal,
   View,
@@ -7,7 +8,6 @@ import {
   TouchableOpacity,
   StyleSheet,
   ActivityIndicator,
-  Alert,
   KeyboardAvoidingView,
   Platform,
 } from 'react-native';
@@ -45,13 +45,13 @@ export const ContactModal: React.FC<ContactModalProps> = ({
 
   const handleStartChat = async () => {
     if (usuario?.id === professionalId) {
-      Alert.alert('Acción no permitida', 'No puedes enviarte mensajes a ti mismo.');
+      AppAlert.alert('Acción no permitida', 'No puedes enviarte mensajes a ti mismo.');
       onClose();
       return;
     }
 
     if (!primerMensaje.trim()) {
-      Alert.alert('Atención', 'Por favor ingresa un mensaje para iniciar la conversación.');
+      AppAlert.alert('Atención', 'Por favor ingresa un mensaje para iniciar la conversación.');
       return;
     }
 
@@ -74,7 +74,7 @@ export const ContactModal: React.FC<ContactModalProps> = ({
       onSuccess(data.solicitud_id);
     } catch (error: any) {
       console.error('Error al iniciar conversación:', error.message);
-      Alert.alert('Error', error.message || 'Ocurrió un error al contactar al profesional.');
+      AppAlert.alert('Error', error.message || 'Ocurrió un error al contactar al profesional.');
     } finally {
       setLoading(false);
     }

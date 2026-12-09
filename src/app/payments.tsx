@@ -1,4 +1,5 @@
 import { AdminNotice } from "@/components/AdminNotice";
+import { AppAlert } from "@/context/AlertContext";
 import { EscrowBalanceCard } from "@/components/payments/EscrowBalanceCard";
 import { SettingsHeader } from "@/components/SettingsHeader";
 import { Ionicons } from "@/components/ui/VectorIcons";
@@ -14,7 +15,6 @@ import { isAdmin, isCliente, isProfesional } from "@/utils/roles";
 import { deleteToken, getToken, saveToken } from "@/utils/secureStore";
 import { useCallback, useState } from "react";
 import {
-  Alert,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -114,7 +114,7 @@ export default function PaymentsScreen() {
   const saveMpConfig = async () => {
     const trimmed = mpInput.trim();
     if (trimmed.length < 4) {
-      Alert.alert(
+      AppAlert.alert(
         "Dato inválido",
         "Ingresá tu email o alias de Mercado Pago válido.",
       );
@@ -146,14 +146,14 @@ export default function PaymentsScreen() {
   const saveBankConfig = async () => {
     const cbuClean = bankCbu.replace(/\D/g, "");
     if (!bankTitular.trim() || !bankNombre.trim()) {
-      Alert.alert(
+      AppAlert.alert(
         "Campos requeridos",
         "Completá el titular y el nombre del banco.",
       );
       return;
     }
     if (cbuClean.length !== 22) {
-      Alert.alert(
+      AppAlert.alert(
         "CBU inválido",
         "El CBU o CVU debe tener exactamente 22 dígitos numéricos.",
       );

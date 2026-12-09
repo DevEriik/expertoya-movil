@@ -1,4 +1,5 @@
 import { ProfessionalsMap } from "@/components/search/ProfessionalsMap";
+import { AppAlert } from "@/context/AlertContext";
 import { SkeletonProfessionalList } from "@/components/skeletons/ScreenSkeletons";
 import { SkeletonInline } from "@/components/ui/Skeleton";
 import UserAvatar from "@/components/UserAvatar";
@@ -25,7 +26,6 @@ import React, {
 } from "react";
 import {
   ActivityIndicator,
-  Alert,
   FlatList,
   InteractionManager,
   Platform,
@@ -349,7 +349,7 @@ export default function BusquedaScreen() {
         if (!searchCoords) {
           setLoading(false);
           setUseGPS(false);
-          Alert.alert(
+          AppAlert.alert(
             "Ubicación necesaria",
             "No pudimos obtener tu ubicación. Activá el GPS o usá dirección manual.",
           );
@@ -385,7 +385,7 @@ export default function BusquedaScreen() {
       } catch (error) {
         if (requestId !== searchRequestIdRef.current) return;
         console.error("Error al buscar profesionales:", error);
-        Alert.alert("Error", "No se pudieron cargar los profesionales");
+        AppAlert.alert("Error", "No se pudieron cargar los profesionales");
         setProfesionales([]);
       } finally {
         if (requestId === searchRequestIdRef.current) {
@@ -1232,7 +1232,7 @@ export default function BusquedaScreen() {
           try {
             // 1. Validamos usando _id (que es como TypeScript conoce al profesional en el frontend)
             if (!selectedPro || !selectedPro._id) {
-              Alert.alert("Error", "No hay un profesional seleccionado.");
+              AppAlert.alert("Error", "No hay un profesional seleccionado.");
               return;
             }
 
@@ -1275,19 +1275,19 @@ export default function BusquedaScreen() {
                   "✅ ¡Solicitud guardada en la base de datos exitosamente!",
                 );
               }
-              Alert.alert("Éxito", "La solicitud se ha enviado correctamente.");
+              AppAlert.alert("Éxito", "La solicitud se ha enviado correctamente.");
               setIsSolicitudModalVisible(false);
             } else {
               const err = await response.json();
               console.error("❌ Error del backend al guardar:", err);
-              Alert.alert(
+              AppAlert.alert(
                 "Error Backend",
                 err.error || "Fallo en la base de datos.",
               );
             }
           } catch (error) {
             console.error("❌ Error de conexión:", error);
-            Alert.alert("Error de Red", "No se pudo conectar con el servidor.");
+            AppAlert.alert("Error de Red", "No se pudo conectar con el servidor.");
           }
             }}
             professionalName={selectedPro?.usuario?.nombre || "Profesional"}
